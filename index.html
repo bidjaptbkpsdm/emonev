@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#152A45">
+  <meta name="description" content="Monitoring dan evaluasi keuangan: rencana, realisasi, verifikasi, dan laporan resmi.">
+  <link rel="manifest" href="./manifest.json">
+  <link rel="icon" type="image/png" sizes="32x32" href="./icons/favicon-32.png">
+  <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="E-MONEV">
+  <title>E-MONEV KEUANGAN</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="./css/style.css">
+</head>
+<body>
+
+<!-- Splash: tampil sampai boot JSON diproses (tanpa RTT tambahan) -->
+<div id="boot-splash" role="status" aria-live="polite">
+  <div class="logo">EM</div>
+  <div class="app-name" style="font-weight:600;letter-spacing:.02em">E-MONEV KEUANGAN</div>
+  <div class="bar"><i></i></div>
+</div>
+
+<!-- ===================== LOGIN ===================== -->
+<div id="login" class="hidden">
+  <div class="login-hero">
+    <div class="brand-row" style="margin:0">
+      <div class="brand-mark" style="background:var(--gold);color:var(--navy)">EM</div>
+      <div class="app-name" style="font-weight:700;letter-spacing:.02em">E-MONEV KEUANGAN</div>
+    </div>
+    <div>
+      <h2>Monitoring &amp; evaluasi keuangan yang rapi, akurat, dan akuntabel.</h2>
+      <p>Rencanakan anggaran, catat realisasi, verifikasi berjenjang, dan cetak laporan resmi dalam satu aplikasi.</p>
+      <ul>
+        <li><svg class="ic" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></svg><span>Hanya data terverifikasi yang masuk laporan resmi.</span></li>
+        <li><svg class="ic" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></svg><span>Bulan berjalan terkunci otomatis; setiap perubahan tercatat.</span></li>
+        <li><svg class="ic" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></svg><span>Analisis AI untuk deteksi deviasi dan rekomendasi.</span></li>
+      </ul>
+    </div>
+    <div style="font-size:12px;color:#8FA4C4">Hak akses mengikuti Sub Kegiatan yang ditugaskan.</div>
+  </div>
+  <div class="login-box">
+    <form class="login-card" id="login-form" autocomplete="on" novalidate>
+      <div class="brand-row">
+        <div class="brand-mark" id="login-mark">EM</div>
+        <div><h1>Masuk</h1><div class="sub" id="login-sub">Gunakan email dan PIN Anda.</div></div>
+      </div>
+      <div id="login-err" class="alert a-err hidden" role="alert" style="margin-bottom:14px"></div>
+      <div class="field">
+        <label for="lg-email">Email</label>
+        <input class="inp" id="lg-email" type="email" name="email" autocomplete="username" inputmode="email" placeholder="nama@instansi.go.id" required>
+      </div>
+      <div class="field">
+        <label for="lg-pin">PIN</label>
+        <div class="pw-wrap">
+          <input class="inp" id="lg-pin" type="password" name="pin" autocomplete="current-password" placeholder="PIN Anda" required>
+          <button type="button" id="lg-eye" aria-label="Tampilkan PIN" data-ic="eye"></button>
+        </div>
+      </div>
+      <label class="chk"><input type="checkbox" id="lg-remember"><span>Ingat saya di perangkat ini <span class="help" style="display:inline">(jangan dicentang di komputer bersama)</span></span></label>
+      <button class="btn btn-primary btn-block" id="lg-btn" type="submit"><svg class="ic sm spin" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-6.2-8.6"/></svg><span>Masuk</span></button>
+      <div id="google-wrap" class="hidden">
+        <div class="or-sep"><span>atau</span></div>
+        <div id="google-btn" class="google-btn" aria-label="Masuk dengan Google"></div>
+        <p class="help" id="google-note" style="text-align:center;margin-top:10px"></p>
+      </div>
+      <p class="help mt16">Lupa PIN? Hubungi Super Admin untuk mengatur ulang.</p>
+    </form>
+  </div>
+</div>
+
+<!-- ===================== KONFIGURASI / SETUP BELUM LENGKAP ===================== -->
+<div id="setup" class="hidden" style="min-height:100vh;display:grid;place-items:center;padding:20px">
+  <div class="card card-b" style="max-width:560px">
+    <h2 style="font-size:22px;font-weight:600;margin-bottom:8px" id="setup-title">Aplikasi belum dikonfigurasi</h2>
+    <div class="muted" id="setup-msg"></div>
+  </div>
+</div>
+
+<!-- ===================== SHELL APLIKASI ===================== -->
+<div id="shell" class="hidden">
+  <aside id="sidebar" aria-label="Navigasi utama">
+    <div class="side-head">
+      <div class="brand-mark" id="side-mark">EM</div>
+      <div class="name"><span id="side-name">E-MONEV KEUANGAN</span><small id="side-inst"></small></div>
+    </div>
+    <nav class="nav" id="nav"></nav>
+    <div class="side-foot"><span class="t" id="side-ver"></span></div>
+  </aside>
+  <div class="backdrop hidden" id="backdrop"></div>
+
+  <div class="main">
+    <header class="topbar">
+      <button class="btn btn-ghost btn-icon" id="btn-menu" aria-label="Buka/tutup menu" data-ic="menu"></button>
+      <div style="min-width:0">
+        <div class="crumb" id="crumb"></div>
+        <h1 id="top-title">Dashboard</h1>
+      </div>
+      <div class="top-spacer"></div>
+      <div style="min-width:104px">
+        <label class="sr-only" for="year-sel">Tahun anggaran</label>
+        <select class="sel sm" id="year-sel" aria-label="Tahun anggaran"></select>
+      </div>
+      <span class="sync" id="sync" title="Status sinkronisasi"><i></i><span class="t" id="sync-t">Tersinkron</span></span>
+      <button class="user-btn" id="user-btn" aria-haspopup="true" aria-expanded="false">
+        <span class="avatar" id="avatar">U</span>
+        <span class="u"><b id="u-name"></b><small id="u-role"></small></span>
+      </button>
+      <div class="menu hidden" id="user-menu" role="menu"></div>
+    </header>
+    <main class="page" id="view" tabindex="-1" aria-live="polite"></main>
+  </div>
+</div>
+
+<div id="modal-root"></div>
+<div id="toasts" aria-live="polite"></div>
+
+<!-- Banner pasang aplikasi (PWA) -->
+<div id="pwa-banner" class="pwa-banner hidden" role="region" aria-label="Pasang aplikasi">
+  <div class="t"><b>Pasang aplikasi di perangkat ini</b>Buka lebih cepat dari layar utama, tampil penuh tanpa bilah browser.</div>
+  <button class="btn-gold" data-act="pwaInstall">Pasang</button>
+  <button class="x" data-act="pwaDismiss" aria-label="Tutup">×</button>
+</div>
+
+<script src="./js/config.js"></script>
+<script src="./js/app.js"></script>
+</body>
+</html>
