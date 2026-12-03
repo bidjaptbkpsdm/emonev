@@ -6,7 +6,7 @@
    - Permintaan ke Google Apps Script TIDAK PERNAH disentuh/di-cache (data selalu segar & aman).
    NAIKKAN `VERSI` setiap kali berkas frontend diubah agar pengguna menerima pembaruan.
    ========================================================================== */
-const VERSI = '2.1.0';
+const VERSI = '2.2.0';
 const CACHE = 'emonev-shell-' + VERSI;
 const RUNTIME = 'emonev-runtime-v1';
 const SHELL = ['./', './index.html', './css/style.css', './js/config.js', './js/app.js', './manifest.json',

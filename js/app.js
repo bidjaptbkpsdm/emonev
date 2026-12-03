@@ -261,17 +261,23 @@ function unpack(p) {
     ranc: (p.rancangan || []).map(a => ({ sub: a[0], rek: a[1], pagu: num(a[2]) })),
     ali: (p.aliran || []).map(a => ({ sub: a[0], rek: a[1], m: (a[2] || []).map(num), cat: a[3] || '', st: a[4] || '', ver: num(a[5]) })),
     rk: (p.rk || []).map(a => ({ b: num(a[0]), sub: a[1], rek: a[2], v: num(a[3]), ket: a[4] || '', st: a[5] || '', by: a[6] || '', at: a[7] || '', ver: a[8] || '', vnote: a[9] || '', vat: a[10] || '' })),
-    rf: (p.rf || []).map(a => ({ b: num(a[0]), sub: a[1], rek: a[2], p: num(a[3]), st: a[4] || '' }))
+    rf: (p.rf || []).map(a => ({ b: num(a[0]), sub: a[1], rek: a[2], p: num(a[3]), st: a[4] || '' })),
+    rsub: (p.rancSub || []).map(a => ({ sub: a[0], rek: a[1], nama: a[2], key: skey(a[2]), pagu: num(a[3]) })),
+    asub: (p.aliranSub || []).map(a => ({ sub: a[0], rek: a[1], nama: a[2], key: skey(a[2]), m: (a[3] || []).map(num), cat: a[4] || '', st: a[5] || '', ver: num(a[6]) })),
+    rksub: (p.rkSub || []).map(a => ({ b: num(a[0]), sub: a[1], rek: a[2], nama: a[3], key: skey(a[3]), v: num(a[4]), ket: a[5] || '', st: a[6] || '' }))
   };
   return o;
 }
 function reindex(o) {
-  o.rancBy = {}; o.aliBy = {}; o.rkBy = {}; o.rfBy = {};
+  o.rancBy = {}; o.aliBy = {}; o.rkBy = {}; o.rfBy = {}; o.rsubBy = {}; o.asubBy = {}; o.rksubBy = {};
   o.ranc.sort((a, b) => a.rek < b.rek ? -1 : a.rek > b.rek ? 1 : 0);
   o.ranc.forEach(r => (o.rancBy[r.sub] = o.rancBy[r.sub] || []).push(r));
   o.ali.forEach(a => { o.aliBy[a.sub + '|' + a.rek] = a; });
   o.rk.forEach(r => { o.rkBy[r.b + '|' + r.sub + '|' + r.rek] = r; });
   o.rf.forEach(r => { o.rfBy[r.b + '|' + r.sub + '|' + r.rek] = r; });
+  (o.rsub || []).forEach(r => (o.rsubBy[r.sub + '|' + r.rek] = o.rsubBy[r.sub + '|' + r.rek] || []).push(r));
+  (o.asub || []).forEach(a => { o.asubBy[a.sub + '|' + a.rek + '|' + a.key] = a; });
+  (o.rksub || []).forEach(r => { o.rksubBy[r.b + '|' + r.sub + '|' + r.rek + '|' + r.key] = r; });
   o.subs = Object.keys(o.acc).filter(k => MI.subAny[k]).sort();
   o.subsK = o.subs.filter(k => o.acc[k].k);
   o.subsKO = o.subs;
@@ -290,7 +296,10 @@ function packPayload(o) {
     rancangan: o.ranc.map(r => [r.sub, r.rek, r.pagu]),
     aliran: o.ali.map(a => [a.sub, a.rek, a.m, a.cat, a.st, a.ver]),
     rk: o.rk.map(r => [r.b, r.sub, r.rek, r.v, r.ket, r.st, r.by, r.at, r.ver, r.vnote, r.vat]),
-    rf: o.rf.map(r => [r.b, r.sub, r.rek, r.p, r.st])
+    rf: o.rf.map(r => [r.b, r.sub, r.rek, r.p, r.st]),
+    rancSub: o.rsub.map(r => [r.sub, r.rek, r.nama, r.pagu]),
+    aliranSub: o.asub.map(a => [a.sub, a.rek, a.nama, a.m, a.cat, a.st, a.ver]),
+    rkSub: o.rksub.map(r => [r.b, r.sub, r.rek, r.nama, r.v, r.ket, r.st])
   };
 }
 function persistYear() { if (S.user && P) lsSet('year:' + S.user.email + ':' + S.year, { ts: Date.now(), p: packPayload(P) }); }
@@ -325,6 +334,19 @@ function progOf(sub, rek, to) {
   return 0;
 }
 function paguSub(sub) { return (P.rancBy[sub] || []).reduce((a, r) => a + r.pagu, 0); }
+/* ---- Sub Uraian: kunci tanpa beda huruf/spasi; pencarian rincian per rekening ---- */
+function skey(s) { return String(s == null ? '' : s).replace(/\s+/g, ' ').trim().toLowerCase(); }
+function sname(s) { return String(s == null ? '' : s).replace(/\s+/g, ' ').trim().substr(0, 150); }
+function subsOf(sub, rek) { return P.rsubBy[sub + '|' + rek] || []; }                 // [{nama, key, pagu}]
+function paguSubUr(sub, rek, key) { const s = subsOf(sub, rek).find(x => x.key === key); return s ? s.pagu : 0; }
+function realOfSubUr(sub, rek, key, b, mode) { const r = P.rksubBy[b + '|' + sub + '|' + rek + '|' + key]; return r && stOk(r.st, mode) ? r.v : 0; }
+function realRangeSubUr(sub, rek, key, from, to, mode) { let t = 0; for (let b = from; b <= to; b++) t += realOfSubUr(sub, rek, key, b, mode); return t; }
+function tgtSubUr(sub, rek, key, from, to) { const a = P.asubBy[sub + '|' + rek + '|' + key]; if (!a) return 0; let t = 0; for (let b = from; b <= to; b++) t += a.m[b - 1] || 0; return t; }
+/** Sudah ada realisasi (≠ 0, status apa pun)? key '' = rekening tanpa sub. Dipakai menjaga data saat hapus/konversi. */
+function realisasiAda(sub, rek, key) {
+  return key ? P.rksub.some(r => r.sub === sub && r.rek === rek && r.key === key && r.v !== 0)
+    : P.rk.some(r => r.sub === sub && r.rek === rek && r.v !== 0);
+}
 /** Ringkasan satu Sub Kegiatan untuk periode [from..to] */
 function subCalc(sub, from, to, mode) {
   const rows = P.rancBy[sub] || [];
@@ -341,7 +363,11 @@ function subCalc(sub, from, to, mode) {
       kode: r.rek, uraian: rk ? rk.UraianRekening : '?', pagu: r.pagu, bobot: tot ? r.pagu / tot : 0,
       tgtPer: tgtRange(sub, r.rek, from, to), tgtCum: tgtCum, realPrev: realPrev, realPer: realPer, realCum: realCum,
       sisa: r.pagu - realCum, pTgt: r.pagu ? tgtCum / r.pagu : 0, pReal: r.pagu ? realCum / r.pagu : 0, prog: prog,
-      ket: last && last.st === ST.OK ? last.ket : ''
+      ket: last && last.st === ST.OK ? last.ket : '',
+      subs: subsOf(sub, r.rek).map(sb => {
+        const pr = realRangeSubUr(sub, r.rek, sb.key, 1, from - 1, mode), pp = realRangeSubUr(sub, r.rek, sb.key, from, to, mode), tc = tgtSubUr(sub, r.rek, sb.key, 1, to);
+        return { nama: sb.nama, key: sb.key, pagu: sb.pagu, tgtCum: tc, realPrev: pr, realPer: pp, realCum: pr + pp, sisa: sb.pagu - pr - pp, pTgt: sb.pagu ? tc / sb.pagu : 0, pReal: sb.pagu ? (pr + pp) / sb.pagu : 0 };
+      })
     };
   });
   const s = { sub: sub, pagu: tot, items: items };
@@ -827,19 +853,22 @@ async function xlsxDownload(sheets, filename) {
 }
 function slug(s) { return String(s).replace(/[^\w\-]+/g, '_').replace(/_+/g, '_').substr(0, 60); }
 function applySliceRancAli(sub, data) {
-  const u = unpack({ rancangan: data.rancangan || [], aliran: data.aliran || [] });
+  const u = unpack({ rancangan: data.rancangan || [], rancSub: data.rancSub || [], aliran: data.aliran || [], aliranSub: data.aliranSub || [] });
   P.ranc = P.ranc.filter(r => r.sub !== sub).concat(u.ranc);
+  P.rsub = P.rsub.filter(r => r.sub !== sub).concat(u.rsub);
   P.ali = P.ali.filter(r => r.sub !== sub).concat(u.ali);
+  P.asub = P.asub.filter(r => r.sub !== sub).concat(u.asub);
   reindex(P); P._sig = ''; persistYear();
 }
 function applySliceReal(b, sub, data) {
-  const u = unpack({ rk: data.rk || [], rf: data.rf || [] });
+  const u = unpack({ rk: data.rk || [], rkSub: data.rkSub || [], rf: data.rf || [] });
   P.rk = P.rk.filter(r => !(r.b === b && r.sub === sub)).concat(u.rk);
+  P.rksub = P.rksub.filter(r => !(r.b === b && r.sub === sub)).concat(u.rksub);
   P.rf = P.rf.filter(r => !(r.b === b && r.sub === sub)).concat(u.rf);
   reindex(P); P._sig = ''; persistYear();
 }
-function snapshot() { return { ranc: P.ranc.slice(), ali: P.ali.map(a => Object.assign({}, a, { m: a.m.slice() })), rk: P.rk.slice(), rf: P.rf.slice() }; }
-function restoreSnap(s) { P.ranc = s.ranc; P.ali = s.ali; P.rk = s.rk; P.rf = s.rf; reindex(P); }
+function snapshot() { return { ranc: P.ranc.slice(), rsub: P.rsub.slice(), ali: P.ali.map(a => Object.assign({}, a, { m: a.m.slice() })), asub: P.asub.map(a => Object.assign({}, a, { m: a.m.slice() })), rk: P.rk.slice(), rksub: P.rksub.slice(), rf: P.rf.slice() }; }
+function restoreSnap(s) { P.ranc = s.ranc; P.rsub = s.rsub; P.ali = s.ali; P.asub = s.asub; P.rk = s.rk; P.rksub = s.rksub; P.rf = s.rf; reindex(P); }
 function subInfoLine(sub) {
   const g = kegOfSub(sub), p = progOfSub(sub), s = MI.sub[sub] || {};
   return '<div class="flex gap8 wrap" style="font-size:12px;color:var(--muted)"><span><b>Program:</b> ' + esc(p ? p.NamaProgram : '-') + '</span><span>·</span><span><b>Kegiatan:</b> ' + esc(g ? g.NamaKegiatan : '-') + '</span>' + (s.Output ? '<span>·</span><span><b>Output:</b> ' + esc(s.Output) + '</span>' : '') + '</div>';
@@ -863,108 +892,239 @@ V.rencana = function () {
 ACT.rTab = el => { S.vs.rencana.tab = el.dataset.t; render(); };
 CHG.rSub = el => { S.vs.rencana.sub = el.value; render(); };
 
-/* ---- a. Rancangan kegiatan ---- */
+/* ---- a. Rancangan kegiatan (dengan Sub Uraian) ---- */
+/* Satu rekening boleh dirinci menjadi Sub Uraian (nama + pagu). Bila ada sub, pagu rekening = jumlah pagu sub
+   (otomatis, tidak bisa diisi manual). Model baris: { rek, pagu, subs: [{nama, pagu}] } — subs kosong = tanpa sub. */
 function rancModel(sub) {
-  return getW('ranc|' + S.year + '|' + sub, () => ({ rows: (P.rancBy[sub] || []).map(r => ({ rek: r.rek, pagu: r.pagu })) }));
+  return getW('ranc|' + S.year + '|' + sub, () => ({
+    rows: (P.rancBy[sub] || []).map(r => {
+      const ss = subsOf(sub, r.rek);
+      return { rek: r.rek, pagu: r.pagu, subs: ss.map(s => ({ nama: s.nama, pagu: s.pagu })) };
+    })
+  }));
 }
+function rowPagu(r) { return r.subs && r.subs.length ? rnd2(r.subs.reduce((a, s) => a + num(s.pagu), 0)) : num(r.pagu); }
+function rancTotal(w) { return w.rows.reduce((a, r) => a + rowPagu(r), 0); }
+function rancRows(w, ed) { return w.rows.map((r, i) => rancRow(r, i, ed) + r.subs.map((s, j) => rancSubRow(r, i, s, j, ed)).join('')).join(''); }
 function rencanaRancangan(st) {
-  const sub = st.sub, w = rancModel(sub), ed = canK(sub);
-  const tot = w.rows.reduce((a, r) => a + num(r.pagu), 0);
+  const sub = st.sub, w = rancModel(sub), ed = canK(sub), tot = rancTotal(w);
   let h = '<datalist id="dl-rek">' + S.masters.rekening.map(r => '<option value="' + esc(r.NomorRekening) + '">' + esc(r.UraianRekening) + '</option>').join('') + '</datalist>';
   h += '<div class="card"><div class="card-h"><div><h3>' + esc(subLabel(sub)) + '</h3>' + subInfoLine(sub) + '</div><div class="flex gap8 wrap">' +
     (ed ? '<button class="btn btn-secondary btn-sm" data-act="rancTpl">' + ic('download', 'sm') + 'Template Excel</button><button class="btn btn-secondary btn-sm" data-act="rancUp">' + ic('upload', 'sm') + 'Unggah Excel</button><input type="file" id="f-ranc" accept=".xlsx,.xls,.csv" class="hidden" data-chg="rancFile">' : '') +
     '</div></div>';
   if (!ed) h += '<div class="card-b"><div class="alert a-info">' + ic('info') + '<div>Anda hanya dapat melihat rancangan. Perubahan dilakukan oleh Ketua Tim atau Super Admin.</div></div></div>';
-  h += '<div class="tbl-wrap"><table class="t"><thead><tr><th style="width:48px">No</th><th style="min-width:170px">Kode Rekening</th><th style="min-width:260px">Uraian Rekening</th><th class="n" style="min-width:170px">Pagu (Rp)</th>' + (ed ? '<th style="width:52px"></th>' : '') + '</tr></thead><tbody id="ranc-body">' +
-    (w.rows.length ? w.rows.map((r, i) => rancRow(r, i, ed)).join('') : '<tr><td colspan="5">' + emptyState('inbox', 'Belum ada rekening', ed ? 'Klik “Tambah Rekening” atau unggah Excel.' : 'Rancangan belum diisi.') + '</td></tr>') +
+  else h += '<div class="card-b" style="padding-bottom:0"><div class="help">Rekening dapat dirinci dengan tombol <b>+ Sub Uraian</b>. Bila ada sub uraian, pagu rekening otomatis menjadi jumlah pagu sub.</div></div>';
+  h += '<div class="tbl-wrap"><table class="t"><thead><tr><th style="width:48px">No</th><th style="min-width:170px">Kode Rekening</th><th style="min-width:260px">Uraian Rekening / Sub Uraian</th><th class="n" style="min-width:170px">Pagu (Rp)</th>' + (ed ? '<th style="width:176px"></th>' : '') + '</tr></thead><tbody id="ranc-body">' +
+    (w.rows.length ? rancRows(w, ed) : '<tr><td colspan="5">' + emptyState('inbox', 'Belum ada rekening', ed ? 'Klik “Tambah Rekening” atau unggah Excel.' : 'Rancangan belum diisi.') + '</td></tr>') +
     '</tbody><tfoot><tr class="tot"><td></td><td colspan="2">Total Pagu Sub Kegiatan</td><td class="n" id="ranc-tot">' + fmt(tot) + '</td>' + (ed ? '<td></td>' : '') + '</tr></tfoot></table></div>';
   if (ed) h += '<div class="card-b flex gap8 wrap between"><button class="btn btn-secondary" data-act="rancAdd">' + ic('plus', 'sm') + 'Tambah Rekening</button><div class="flex gap8 wrap">' +
     '<button class="btn btn-secondary" data-act="rancReset"' + (w.dirty ? '' : ' disabled') + '>Batalkan Perubahan</button><button class="btn btn-primary" data-act="rancSave" id="ranc-save"' + (w.dirty ? '' : ' disabled') + '><svg class="ic sm spin" viewBox="0 0 24 24">' + ICONS.loader + '</svg>' + ic('save', 'sm') + 'Simpan Rancangan</button></div></div>';
   return h + '</div>';
 }
 function rancRow(r, i, ed) {
-  const m = MI.rek[r.rek];
-  return '<tr data-i="' + i + '"><td>' + (i + 1) + '</td><td>' + (ed ? '<input class="inp txt tnum" list="dl-rek" value="' + esc(r.rek) + '" data-inp="rancRek" data-i="' + i + '" placeholder="mis. 01.01" aria-label="Kode rekening baris ' + (i + 1) + '">' : '<span class="code">' + esc(r.rek) + '</span>') + '</td>' +
-    '<td id="ru-' + i + '">' + (m ? esc(m.UraianRekening) : (r.rek ? '<span class="neg">Kode tidak ada di Master Data</span>' : '<span class="muted">—</span>')) + '</td>' +
-    '<td class="n">' + (ed ? '<input class="inp n" inputmode="decimal" value="' + (r.pagu ? fmt(r.pagu) : '') + '" data-inp="rancPagu" data-chg="rancPaguFmt" data-i="' + i + '" placeholder="0" aria-label="Pagu baris ' + (i + 1) + '">' : fmt(r.pagu)) + '</td>' +
-    (ed ? '<td><button class="btn btn-ghost btn-icon" data-act="rancDel" data-i="' + i + '" aria-label="Hapus baris ' + (i + 1) + '">' + ic('trash', 'sm') + '</button></td>' : '') + '</tr>';
+  const m = MI.rek[r.rek], has = r.subs.length > 0;
+  return '<tr class="' + (has ? 'row-par' : '') + '" data-i="' + i + '"><td>' + (i + 1) + '</td><td>' + (ed ? '<input class="inp txt tnum" list="dl-rek" value="' + esc(r.rek) + '" data-inp="rancRek" data-i="' + i + '" placeholder="mis. 01.01" aria-label="Kode rekening baris ' + (i + 1) + '">' : '<span class="code">' + esc(r.rek) + '</span>') + '</td>' +
+    '<td id="ru-' + i + '">' + (m ? esc(m.UraianRekening) : (r.rek ? '<span class="neg">Kode tidak ada di Master Data</span>' : '<span class="muted">—</span>')) + (has ? ' <span class="badge b-info" id="rb-' + i + '">' + r.subs.length + ' sub uraian</span>' : '') + '</td>' +
+    '<td class="n" id="rp-' + i + '">' + (has || !ed ? '<b class="tnum">' + fmt(rowPagu(r)) + '</b>' + (has && ed ? '<div class="help">otomatis = jumlah sub</div>' : '') : '<input class="inp n" inputmode="decimal" value="' + (r.pagu ? fmt(r.pagu) : '') + '" data-inp="rancPagu" data-chg="rancPaguFmt" data-i="' + i + '" placeholder="0" aria-label="Pagu baris ' + (i + 1) + '">') + '</td>' +
+    (ed ? '<td><div class="flex gap8" style="justify-content:flex-end"><button class="btn btn-secondary btn-sm" data-act="rancSubAdd" data-i="' + i + '" title="Tambah Sub Uraian pada rekening ini" aria-label="Tambah sub uraian baris ' + (i + 1) + '">' + ic('plus', 'sm') + 'Sub Uraian</button><button class="btn btn-ghost btn-icon" data-act="rancDel" data-i="' + i + '" aria-label="Hapus baris ' + (i + 1) + '">' + ic('trash', 'sm') + '</button></div></td>' : '') + '</tr>';
 }
-function rancTouch() { const w = rancModel(S.vs.rencana.sub); w.dirty = true; const b = $('#ranc-save'); if (b) b.disabled = false; const r = $('[data-act=rancReset]'); if (r) r.disabled = false; $('#ranc-tot').textContent = fmt(w.rows.reduce((a, r) => a + num(r.pagu), 0)); }
+function rancSubRow(r, i, s, j, ed) {
+  const ada = s.nama && realisasiAda(S.vs.rencana.sub, r.rek, skey(s.nama));
+  return '<tr class="row-sub" data-i="' + i + '" data-j="' + j + '"><td></td><td colspan="2"><div class="sub-ind"><span aria-hidden="true">↳</span>' +
+    (ed ? '<input class="inp txt" value="' + esc(s.nama) + '" maxlength="150" data-inp="rancSubNama" data-i="' + i + '" data-j="' + j + '" placeholder="Nama sub uraian" aria-label="Nama sub uraian ' + (j + 1) + ' rekening ' + esc(r.rek) + '">' : esc(s.nama)) + (ada ? ' <span class="badge b-gray" title="Sudah ada realisasi">' + ic('lock', 'sm') + '</span>' : '') + '</div></td>' +
+    '<td class="n">' + (ed ? '<input class="inp n" inputmode="decimal" value="' + (s.pagu ? fmt(s.pagu) : '') + '" data-inp="rancSubPagu" data-chg="rancSubPaguFmt" data-i="' + i + '" data-j="' + j + '" placeholder="0" aria-label="Pagu sub uraian ' + (j + 1) + ' rekening ' + esc(r.rek) + '">' : fmt(s.pagu)) + '</td>' +
+    (ed ? '<td><div class="flex" style="justify-content:flex-end"><button class="btn btn-ghost btn-icon" data-act="rancSubDel" data-i="' + i + '" data-j="' + j + '" ' + (ada ? 'disabled title="Sudah ada realisasi — tidak dapat dihapus"' : 'title="Hapus sub uraian"') + ' aria-label="Hapus sub uraian ' + (j + 1) + '">' + ic('trash', 'sm') + '</button></div></td>' : '') + '</tr>';
+}
+function rancTouch() { const w = rancModel(S.vs.rencana.sub); w.dirty = true; const b = $('#ranc-save'); if (b) b.disabled = false; const r = $('[data-act=rancReset]'); if (r) r.disabled = false; $('#ranc-tot').textContent = fmt(rancTotal(w)); }
 INP.rancRek = el => {
   const w = rancModel(S.vs.rencana.sub), i = Number(el.dataset.i); w.rows[i].rek = el.value.trim();
-  const m = MI.rek[w.rows[i].rek]; $('#ru-' + i).innerHTML = m ? esc(m.UraianRekening) : '<span class="neg">Kode tidak ada di Master Data</span>';
+  const m = MI.rek[w.rows[i].rek]; const u = $('#ru-' + i); const bd = $('#rb-' + i);
+  u.innerHTML = (m ? esc(m.UraianRekening) : '<span class="neg">Kode tidak ada di Master Data</span>') + (bd ? ' ' + bd.outerHTML : '');
   el.classList.toggle('bad', !m); rancTouch();
 };
 INP.rancPagu = el => { const w = rancModel(S.vs.rencana.sub); w.rows[Number(el.dataset.i)].pagu = parseNum(el.value); rancTouch(); };
 CHG.rancPaguFmt = el => { const w = rancModel(S.vs.rencana.sub), r = w.rows[Number(el.dataset.i)]; el.value = r.pagu ? fmt(r.pagu) : ''; };
-ACT.rancAdd = () => { const w = rancModel(S.vs.rencana.sub); w.rows.push({ rek: '', pagu: 0 }); w.dirty = true; render(); const ins = $$('#ranc-body input[data-inp=rancRek]'); if (ins.length) ins[ins.length - 1].focus(); };
+INP.rancSubNama = el => { const w = rancModel(S.vs.rencana.sub); w.rows[Number(el.dataset.i)].subs[Number(el.dataset.j)].nama = el.value; rancTouch(); };
+INP.rancSubPagu = el => {
+  const w = rancModel(S.vs.rencana.sub), i = Number(el.dataset.i), r = w.rows[i];
+  r.subs[Number(el.dataset.j)].pagu = parseNum(el.value);
+  const c = $('#rp-' + i + ' b'); if (c) c.textContent = fmt(rowPagu(r));   // pagu rekening mengikuti jumlah sub
+  rancTouch();
+};
+CHG.rancSubPaguFmt = el => { const w = rancModel(S.vs.rencana.sub), s = w.rows[Number(el.dataset.i)].subs[Number(el.dataset.j)]; el.value = s.pagu ? fmt(s.pagu) : ''; };
+ACT.rancAdd = () => { const w = rancModel(S.vs.rencana.sub); w.rows.push({ rek: '', pagu: 0, subs: [] }); w.dirty = true; render(); const ins = $$('#ranc-body input[data-inp=rancRek]'); if (ins.length) ins[ins.length - 1].focus(); };
 ACT.rancDel = el => { const w = rancModel(S.vs.rencana.sub); w.rows.splice(Number(el.dataset.i), 1); w.dirty = true; render(); };
+ACT.rancSubAdd = el => {
+  const sub = S.vs.rencana.sub, w = rancModel(sub), i = Number(el.dataset.i), r = w.rows[i];
+  if (!r.subs.length) {
+    // rekening tanpa sub → tidak boleh bila sudah ada realisasi (sama dengan aturan server)
+    if (r.rek && realisasiAda(sub, r.rek, '')) { toast('Rekening ' + r.rek + ' sudah memiliki realisasi tanpa sub uraian, sehingga belum bisa diberi sub uraian.', 'err', 7000); return; }
+    r.subs.push({ nama: '', pagu: num(r.pagu) }); r.pagu = 0;     // pagu rekening dipindahkan ke sub pertama
+  } else r.subs.push({ nama: '', pagu: 0 });
+  w.dirty = true; render();
+  const ins = $$('#ranc-body tr[data-i="' + i + '"] input[data-inp=rancSubNama]'); if (ins.length) ins[ins.length - 1].focus();
+};
+ACT.rancSubDel = el => {
+  const sub = S.vs.rencana.sub, w = rancModel(sub), i = Number(el.dataset.i), j = Number(el.dataset.j), r = w.rows[i], s = r.subs[j];
+  if (s.nama && realisasiAda(sub, r.rek, skey(s.nama))) { toast('Sub uraian “' + s.nama + '” sudah memiliki realisasi dan tidak dapat dihapus.', 'err', 6000); return; }
+  r.subs.splice(j, 1);
+  if (!r.subs.length) r.pagu = num(s.pagu);                          // sub terakhir dihapus → kembali ke pagu rekening
+  w.dirty = true; render();
+};
 ACT.rancReset = () => { delete W['ranc|' + S.year + '|' + S.vs.rencana.sub]; render(); toast('Perubahan dibatalkan.'); };
 ACT.rancTpl = async () => {
-  const sub = S.vs.rencana.sub, w = rancModel(sub);
-  const aoa = [['Kode Rekening', 'Uraian (otomatis, abaikan)', 'Pagu']].concat(w.rows.length ? w.rows.map(r => [r.rek, (MI.rek[r.rek] || {}).UraianRekening || '', r.pagu]) : [['', '', 0]]);
-  await xlsxDownload([{ name: 'Rancangan', aoa: aoa, cols: [18, 50, 18] }, { name: 'Daftar Rekening', aoa: [['Kode Rekening', 'Uraian']].concat(S.masters.rekening.map(r => [r.NomorRekening, r.UraianRekening])), cols: [18, 60] }], 'Template_Rancangan_' + slug(sub) + '.xlsx');
+  const sub = S.vs.rencana.sub, w = rancModel(sub), aoa = [['Kode Rekening', 'Uraian (otomatis, abaikan)', 'Sub Uraian', 'Pagu']];
+  w.rows.forEach(r => { const u = (MI.rek[r.rek] || {}).UraianRekening || ''; if (r.subs.length) r.subs.forEach(s => aoa.push([r.rek, u, s.nama, s.pagu])); else aoa.push([r.rek, u, '', r.pagu]); });
+  if (aoa.length === 1) aoa.push(['', '', '', 0]);
+  const help = [['Petunjuk pengisian'], ['1. Satu baris = satu rekening, atau satu sub uraian bila rekening dirinci.'], ['2. Rekening yang punya sub uraian: ulangi Kode Rekening di setiap baris sub, isi kolom Sub Uraian dan Pagu sub.'], ['3. Pagu rekening dihitung otomatis dari jumlah pagu sub-nya.'], ['4. Rekening tanpa sub: kosongkan kolom Sub Uraian dan isi Pagu.'], ['5. Satu rekening tidak boleh bercampur baris bersub dan tanpa sub.']];
+  await xlsxDownload([{ name: 'Rancangan', aoa: aoa, cols: [18, 50, 34, 18] }, { name: 'Petunjuk', aoa: help, cols: [110] }, { name: 'Daftar Rekening', aoa: [['Kode Rekening', 'Uraian']].concat(S.masters.rekening.map(r => [r.NomorRekening, r.UraianRekening])), cols: [18, 60] }], 'Template_Rancangan_' + slug(sub) + '.xlsx');
 };
 ACT.rancUp = () => $('#f-ranc').click();
 CHG.rancFile = async el => {
   const f = el.files[0]; el.value = ''; if (!f) return;
   try {
-    const rows = await readXlsxFile(f); const out = [], errs = [], seen = {};
+    const rows = await readXlsxFile(f); const out = [], errs = [], idx = {};
     rows.forEach((r, i) => {
-      const kode = String(pickKey(r, ['koderekening', 'nomorrekening', 'kode', 'rekening'])).trim(); const pg = pickKey(r, ['pagu', 'anggaran', 'jumlah']);
-      if (!kode && (pg === '' || pg == null)) return;
-      if (!MI.rek[kode]) { errs.push('Baris ' + (i + 2) + ': kode rekening “' + kode + '” tidak ada di Master Data.'); return; }
-      if (seen[kode]) { errs.push('Baris ' + (i + 2) + ': kode ' + kode + ' duplikat.'); return; }
-      const v = parseNum(pg); if (v < 0) { errs.push('Baris ' + (i + 2) + ': pagu negatif.'); return; }
-      seen[kode] = 1; out.push({ rek: kode, pagu: v });
+      const n = i + 2;
+      const kode = String(pickKey(r, ['koderekening', 'nomorrekening', 'kode', 'rekening'])).trim(), nm = sname(pickKey(r, ['suburaian', 'sub-uraian', 'sub'])), pg = pickKey(r, ['pagu', 'anggaran', 'jumlah']);
+      if (!kode && !nm && (pg === '' || pg == null)) return;
+      if (!MI.rek[kode]) { errs.push('Baris ' + n + ': kode rekening “' + kode + '” tidak ada di Master Data.'); return; }
+      const v = parseNum(pg); if (v < 0) { errs.push('Baris ' + n + ': pagu negatif.'); return; }
+      let e = idx[kode] !== undefined ? out[idx[kode]] : null;
+      if (nm) {
+        if (e && !e.subs.length) { errs.push('Baris ' + n + ': rekening ' + kode + ' juga muncul tanpa Sub Uraian; semua baris rekening ini harus memiliki Sub Uraian.'); return; }
+        if (!e) { e = { rek: kode, pagu: 0, subs: [] }; idx[kode] = out.length; out.push(e); }
+        if (e.subs.some(s => skey(s.nama) === skey(nm))) { errs.push('Baris ' + n + ': sub uraian “' + nm + '” duplikat pada rekening ' + kode + '.'); return; }
+        e.subs.push({ nama: nm, pagu: v });
+      } else {
+        if (e) { errs.push('Baris ' + n + ': ' + (e.subs.length ? 'rekening ' + kode + ' memiliki Sub Uraian, kolom Sub Uraian wajib diisi.' : 'kode ' + kode + ' duplikat.')); return; }
+        idx[kode] = out.length; out.push({ rek: kode, pagu: v, subs: [] });
+      }
     });
     if (errs.length) { openModal({ title: 'Hasil validasi file', body: '<div class="alert a-err">' + ic('alert') + '<div><b>' + errs.length + ' masalah ditemukan.</b> Perbaiki file lalu unggah ulang.</div></div><ul style="margin:12px 0 0 18px">' + errs.slice(0, 20).map(e => '<li>' + esc(e) + '</li>').join('') + '</ul>', foot: '<button class="btn btn-primary" data-act="closeModal">Mengerti</button>' }); return; }
     if (!out.length) { toast('Tidak ada baris data pada file.', 'err'); return; }
-    const w = rancModel(S.vs.rencana.sub); w.rows = out; w.dirty = true; render(); toast(out.length + ' rekening dimuat dari Excel. Periksa lalu klik Simpan.', 'ok');
+    out.forEach(e => { if (e.subs.length) e.pagu = 0; });
+    const w = rancModel(S.vs.rencana.sub); w.rows = out; w.dirty = true; render();
+    toast(out.length + ' rekening (' + out.reduce((a, e) => a + e.subs.length, 0) + ' sub uraian) dimuat dari Excel. Periksa lalu klik Simpan.', 'ok');
   } catch (e) { toast('Gagal membaca file: ' + e.message, 'err'); }
 };
-ACT.rancSave = async el => {
-  const sub = S.vs.rencana.sub, w = rancModel(sub), seen = {}, items = [];
+/** Susun item simpan + validasi sisi klien (server tetap menjadi penentu). @return {items} atau {err} */
+function rancItems(sub, w) {
+  const seen = {}, items = [];
   for (const r of w.rows) {
-    if (!r.rek && !num(r.pagu)) continue;
-    if (!MI.rek[r.rek]) { toast('Kode rekening “' + r.rek + '” tidak ada di Master Data.', 'err'); return; }
-    if (seen[r.rek]) { toast('Kode rekening ' + r.rek + ' duplikat.', 'err'); return; }
-    if (num(r.pagu) < 0) { toast('Pagu tidak boleh negatif.', 'err'); return; }
-    seen[r.rek] = 1; items.push({ rek: r.rek, pagu: rnd2(r.pagu) });
+    const subs = (r.subs || []).filter(s => sname(s.nama) || num(s.pagu));
+    if (!r.rek && !subs.length && !num(r.pagu)) continue;
+    if (!MI.rek[r.rek]) return { err: 'Kode rekening “' + r.rek + '” tidak ada di Master Data.' };
+    if (seen[r.rek]) return { err: 'Kode rekening ' + r.rek + ' duplikat.' };
+    seen[r.rek] = 1;
+    if (subs.length) {
+      const ks = {};
+      for (const s of subs) {
+        const nm = sname(s.nama);
+        if (!nm) return { err: 'Nama sub uraian wajib diisi (rekening ' + r.rek + ').' };
+        if (ks[skey(nm)]) return { err: 'Sub uraian “' + nm + '” duplikat pada rekening ' + r.rek + '.' };
+        if (num(s.pagu) < 0) return { err: 'Pagu tidak boleh negatif.' };
+        ks[skey(nm)] = 1;
+      }
+      items.push({ rek: r.rek, subs: subs.map(s => ({ nama: sname(s.nama), pagu: rnd2(s.pagu) })) });
+    } else {
+      if (num(r.pagu) < 0) return { err: 'Pagu tidak boleh negatif.' };
+      items.push({ rek: r.rek, pagu: rnd2(r.pagu), subs: [] });
+    }
   }
-  if (!items.length) { toast('Isi minimal satu rekening.', 'err'); return; }
-  const snap = snapshot();
+  if (!items.length) return { err: 'Isi minimal satu rekening.' };
+  // perlindungan data yang sudah ber-realisasi (aturan yang sama dengan server)
+  const now = {}; items.forEach(it => { now[it.rek] = it; });
+  for (const r of (P.rancBy[sub] || [])) {
+    const it = now[r.rek], old = subsOf(sub, r.rek);
+    if (!it) continue;
+    if (old.length) {
+      const keep = {}; (it.subs || []).forEach(s => { keep[skey(s.nama)] = 1; });
+      for (const s of old) if (!keep[s.key] && realisasiAda(sub, r.rek, s.key)) return { err: 'Sub uraian “' + s.nama + '” pada rekening ' + r.rek + ' sudah memiliki realisasi dan tidak dapat dihapus atau diganti namanya.' };
+    } else if (it.subs.length && realisasiAda(sub, r.rek, '')) return { err: 'Rekening ' + r.rek + ' sudah memiliki realisasi tanpa sub uraian, sehingga belum bisa diberi sub uraian.' };
+  }
+  return { items: items };
+}
+ACT.rancSave = async el => {
+  const sub = S.vs.rencana.sub, w = rancModel(sub), chk = rancItems(sub, w);
+  if (chk.err) { toast(chk.err, 'err', 6000); return; }
+  const items = chk.items, snap = snapshot(), had = {};
+  (P.rancBy[sub] || []).forEach(r => { had[r.rek] = subsOf(sub, r.rek).length > 0; });
   // Optimistic: terapkan lokal dulu
-  P.ranc = P.ranc.filter(r => r.sub !== sub).concat(items.map(i => ({ sub: sub, rek: i.rek, pagu: i.pagu })));
-  P.ali = P.ali.filter(a => a.sub !== sub || seen[a.rek]).map(a => { if (a.sub === sub) { const pg = items.find(i => i.rek === a.rek).pagu; a.st = Math.abs(a.m.reduce((x, y) => x + y, 0) - pg) < 0.5 ? 'Sesuai' : 'Belum sesuai'; } return a; });
-  reindex(P); w.dirty = false; delete W['ranc|' + S.year + '|' + sub]; delete W['ali|' + S.year + '|' + sub]; render();
+  P.ranc = P.ranc.filter(r => r.sub !== sub).concat(items.map(i => ({ sub: sub, rek: i.rek, pagu: i.subs.length ? rnd2(i.subs.reduce((a, s) => a + s.pagu, 0)) : i.pagu })));
+  P.rsub = P.rsub.filter(r => r.sub !== sub);
+  items.forEach(i => i.subs.forEach(s => P.rsub.push({ sub: sub, rek: i.rek, nama: s.nama, key: skey(s.nama), pagu: s.pagu })));
+  reindex(P); aliAggRebuild(sub, had);
+  w.dirty = false; delete W['ranc|' + S.year + '|' + sub]; delete W['ali|' + S.year + '|' + sub]; render();
   const r = await api('apiRancanganSave', S.year, sub, items);
   if (r.success) { applySliceRancAli(sub, r.data); toast(r.message || 'Rancangan tersimpan.', 'ok'); buildNav(); render(); }
-  else { restoreSnap(snap); const w2 = rancModel(sub); w2.rows = items.map(i => ({ rek: i.rek, pagu: i.pagu })); w2.dirty = true; render(); toast(r.message, 'err'); }
+  else { restoreSnap(snap); const w2 = rancModel(sub); w2.rows = items.map(i => ({ rek: i.rek, pagu: i.pagu || 0, subs: i.subs.map(s => ({ nama: s.nama, pagu: s.pagu })) })); w2.dirty = true; render(); toast(r.message, 'err', 7000); }
 };
+/** Setelah pagu berubah (optimistic): buang aliran yang tak ada lagi & hitung ulang status per baris, lalu gulung ke rekening. */
+function aliAggRebuild(sub, had) {
+  P.asub = P.asub.filter(a => a.sub !== sub || (subsOf(sub, a.rek).some(s => s.key === a.key)));
+  P.asub.forEach(a => { if (a.sub === sub) a.st = Math.abs(a.m.reduce((x, y) => x + y, 0) - paguSubUr(sub, a.rek, a.key)) < 0.5 ? 'Sesuai' : 'Belum sesuai'; });
+  const ali = [];
+  P.ali.forEach(a => {
+    if (a.sub !== sub) { ali.push(a); return; }
+    const r = (P.rancBy[sub] || []).find(x => x.rek === a.rek); if (!r) return;
+    const ss = subsOf(sub, a.rek);
+    if (ss.length) {
+      const ch = P.asub.filter(x => x.sub === sub && x.rek === a.rek); if (!ch.length) return;
+      ali.push({ sub: sub, rek: a.rek, m: Array.from({ length: 12 }, (_, k) => ch.reduce((t, x) => t + x.m[k], 0)), cat: '', st: ch.every(x => x.st === 'Sesuai') ? 'Sesuai' : 'Belum sesuai', ver: ch.reduce((t, x) => Math.max(t, x.ver), 0) });
+    } else {
+      if (had && had[a.rek]) return;                                  // dulu bersub, kini tidak → aliran lama gugur
+      a.st = Math.abs(a.m.reduce((x, y) => x + y, 0) - r.pagu) < 0.5 ? 'Sesuai' : 'Belum sesuai'; ali.push(a);
+    }
+  });
+  P.ali = ali; reindex(P);
+}
 
-/* ---- b. Aliran kas ---- */
+/* ---- b. Aliran kas (baris induk per rekening + baris input per sub uraian) ---- */
+/* Model baris input: { g (indeks rekening), rek, sub ('' bila tanpa sub), key, pagu, m[12], cat }.
+   Rekening ber-sub tampil sebagai baris induk (jumlah per bulan saja, tidak bisa diisi); input ada di tiap baris sub. */
 function aliModel(sub) {
-  return getW('ali|' + S.year + '|' + sub, () => ({
-    rows: (P.rancBy[sub] || []).map(r => { const a = P.aliBy[sub + '|' + r.rek]; return { rek: r.rek, pagu: r.pagu, m: a ? a.m.slice() : Array(12).fill(0), cat: a ? a.cat : '' }; })
-  }));
+  return getW('ali|' + S.year + '|' + sub, () => {
+    const rows = [];
+    (P.rancBy[sub] || []).forEach((r, g) => {
+      const ss = subsOf(sub, r.rek);
+      if (ss.length) ss.forEach(s => { const a = P.asubBy[sub + '|' + r.rek + '|' + s.key]; rows.push({ g: g, rek: r.rek, sub: s.nama, key: s.key, pagu: s.pagu, m: a ? a.m.slice() : Array(12).fill(0), cat: a ? a.cat : '' }); });
+      else { const a = P.aliBy[sub + '|' + r.rek]; rows.push({ g: g, rek: r.rek, sub: '', key: '', pagu: r.pagu, m: a ? a.m.slice() : Array(12).fill(0), cat: a ? a.cat : '' }); }
+    });
+    return { rows: rows };
+  });
 }
 function aliVer(sub) { return (P.rancBy[sub] || []).reduce((a, r) => { const x = P.aliBy[sub + '|' + r.rek]; return Math.max(a, x ? x.ver : 0); }, 0); }
+function aliGrp(w, g) {
+  const ch = w.rows.filter(x => x.g === g), m = Array.from({ length: 12 }, (_, k) => ch.reduce((t, x) => t + x.m[k], 0)), pagu = ch.reduce((t, x) => t + x.pagu, 0), j = m.reduce((a, b) => a + b, 0);
+  return { ch: ch, m: m, pagu: pagu, j: j, sel: j - pagu, sesuai: ch.every(x => Math.abs(x.m.reduce((a, b) => a + b, 0) - x.pagu) < 0.5) };
+}
+function aliParent(w, g, ed) {
+  const G = aliGrp(w, g), r = G.ch[0];
+  return '<tr class="row-par"><td class="sticky1"><span class="code">' + esc(r.rek) + '</span> <span class="badge b-info">' + G.ch.length + ' sub uraian</span><div class="help">' + esc((MI.rek[r.rek] || {}).UraianRekening || '') + '</div></td><td class="n b" id="gpg-' + g + '">' + fmt(G.pagu) + '</td>' +
+    G.m.map((v, m) => '<td class="n" id="gm-' + g + '-' + m + '">' + fmt(v) + '</td>').join('') +
+    '<td class="n b" id="gj-' + g + '">' + fmt(G.j) + '</td><td class="n" id="gs-' + g + '">' + selisihHtml(G.sel) + '</td><td id="gst-' + g + '">' + aliStatusBadge(G.sesuai ? 'Sesuai' : 'x') + '</td>' +
+    '<td><span class="help">Diisi per sub uraian</span></td>' + (ed ? '<td></td>' : '') + '</tr>';
+}
+function aliLine(r, i, ed) {
+  const j = r.m.reduce((a, b) => a + b, 0), sel = j - r.pagu, lbl = esc(r.rek + (r.sub ? ' ' + r.sub : ''));
+  return '<tr class="' + (r.sub ? 'row-sub' : '') + '"><td class="sticky1">' + (r.sub ? '<div class="sub-ind"><span aria-hidden="true">↳</span><span>' + esc(r.sub) + '</span></div>' : '<span class="code">' + esc(r.rek) + '</span><div class="help">' + esc((MI.rek[r.rek] || {}).UraianRekening || '') + '</div>') + '</td><td class="n">' + fmt(r.pagu) + '</td>' +
+    r.m.map((v, m) => '<td class="n">' + (ed ? '<input class="inp n" inputmode="decimal" value="' + (v ? fmt(v) : '') + '" data-inp="aliM" data-chg="aliMFmt" data-i="' + i + '" data-m="' + m + '" ' + (locked(m + 1) ? 'disabled title="Bulan terkunci"' : '') + ' aria-label="' + BLN[m] + ' ' + lbl + '">' : fmt(v)) + '</td>').join('') +
+    '<td class="n b" id="aj-' + i + '">' + fmt(j) + '</td><td class="n" id="as-' + i + '">' + selisihHtml(sel) + '</td><td id="ast-' + i + '">' + aliStatusBadge(Math.abs(sel) < 0.5 ? 'Sesuai' : 'x') + '</td>' +
+    '<td>' + (ed ? '<input class="inp txt" value="' + esc(r.cat) + '" data-inp="aliCat" data-i="' + i + '" maxlength="300" placeholder="Catatan" aria-label="Catatan ' + lbl + '">' : esc(r.cat)) + '</td>' +
+    (ed ? '<td><button class="btn btn-ghost btn-sm" data-act="aliSplit" data-i="' + i + '" title="Bagi sisa pagu rata pada bulan yang terbuka">' + ic('wand', 'sm') + 'Bagi rata</button></td>' : '') + '</tr>';
+}
 function rencanaAliran(st) {
   const sub = st.sub, ed = canK(sub), rows = P.rancBy[sub] || [];
   if (!rows.length) return '<div class="card">' + emptyState('inbox', 'Rancangan kegiatan belum diisi', 'Isi tab “Rancangan Kegiatan” terlebih dahulu.') + '</div>';
   const w = aliModel(sub), ver = aliVer(sub);
-  let h = '<div class="card"><div class="card-h"><div><h3>Aliran Kas Jan–Des · ' + esc(subLabel(sub)) + '</h3><div class="flex gap8 center wrap mt8">' + (ver ? '<span class="badge b-info">Versi ' + ver + '</span>' : '<span class="badge b-gray">Belum ada versi</span>') + '<span class="help">Bulan terkunci tidak dapat diubah. Status “Sesuai” jika jumlah Jan–Des = pagu rekening.</span></div></div><div class="flex gap8 wrap">' +
+  let h = '<div class="card"><div class="card-h"><div><h3>Aliran Kas Jan–Des · ' + esc(subLabel(sub)) + '</h3><div class="flex gap8 center wrap mt8">' + (ver ? '<span class="badge b-info">Versi ' + ver + '</span>' : '<span class="badge b-gray">Belum ada versi</span>') + '<span class="help">Bulan terkunci tidak dapat diubah. Status “Sesuai” jika jumlah Jan–Des = pagu (per sub uraian bila rekening dirinci).</span></div></div><div class="flex gap8 wrap">' +
     (ed ? '<button class="btn btn-secondary btn-sm" data-act="aliTpl">' + ic('download', 'sm') + 'Template Excel</button><button class="btn btn-secondary btn-sm" data-act="aliUp">' + ic('upload', 'sm') + 'Unggah Excel</button><input type="file" id="f-ali" accept=".xlsx,.xls,.csv" class="hidden" data-chg="aliFile">' : '') + '</div></div>';
   h += '<div class="tbl-wrap tall"><table class="t"><thead><tr><th class="sticky1" style="min-width:210px">Rekening</th><th class="n">Pagu</th>' +
     BLN.map((b, i) => '<th class="n" style="min-width:118px">' + b + (locked(i + 1) ? ' ' + ic('lock', 'sm') : '') + '</th>').join('') + '<th class="n">Jumlah</th><th class="n">Selisih</th><th>Status</th><th style="min-width:180px">Catatan</th>' + (ed ? '<th></th>' : '') + '</tr></thead><tbody>';
   w.rows.forEach((r, i) => {
-    const j = r.m.reduce((a, b) => a + b, 0), sel = j - r.pagu;
-    h += '<tr><td class="sticky1"><span class="code">' + esc(r.rek) + '</span><div class="help">' + esc((MI.rek[r.rek] || {}).UraianRekening || '') + '</div></td><td class="n">' + fmt(r.pagu) + '</td>' +
-      r.m.map((v, m) => '<td class="n">' + (ed ? '<input class="inp n" inputmode="decimal" value="' + (v ? fmt(v) : '') + '" data-inp="aliM" data-chg="aliMFmt" data-i="' + i + '" data-m="' + m + '" ' + (locked(m + 1) ? 'disabled title="Bulan terkunci"' : '') + ' aria-label="' + BLN[m] + ' ' + esc(r.rek) + '">' : fmt(v)) + '</td>').join('') +
-      '<td class="n b" id="aj-' + i + '">' + fmt(j) + '</td><td class="n" id="as-' + i + '">' + selisihHtml(sel) + '</td><td id="ast-' + i + '">' + aliStatusBadge(Math.abs(sel) < 0.5 ? 'Sesuai' : 'x') + '</td>' +
-      '<td>' + (ed ? '<input class="inp txt" value="' + esc(r.cat) + '" data-inp="aliCat" data-i="' + i + '" maxlength="300" placeholder="Catatan" aria-label="Catatan ' + esc(r.rek) + '">' : esc(r.cat)) + '</td>' +
-      (ed ? '<td><button class="btn btn-ghost btn-sm" data-act="aliSplit" data-i="' + i + '" title="Bagi sisa pagu rata pada bulan yang terbuka">' + ic('wand', 'sm') + 'Bagi rata</button></td>' : '') + '</tr>';
+    if (r.sub && (i === 0 || !w.rows[i - 1].sub || w.rows[i - 1].rek !== r.rek)) h += aliParent(w, r.g, ed);   // baris induk sebelum sub pertama
+    h += aliLine(r, i, ed);
   });
   h += '</tbody><tfoot><tr class="tot"><td class="sticky1">Total</td><td class="n" id="at-pagu">' + fmt(w.rows.reduce((a, r) => a + r.pagu, 0)) + '</td>' + BLN.map((b, m) => '<td class="n" id="at-' + m + '">' + fmt(w.rows.reduce((a, r) => a + r.m[m], 0)) + '</td>').join('') +
     '<td class="n" id="at-j">' + fmt(w.rows.reduce((a, r) => a + r.m.reduce((x, y) => x + y, 0), 0)) + '</td><td></td><td></td><td></td>' + (ed ? '<td></td>' : '') + '</tr></tfoot></table></div>';
@@ -975,6 +1135,11 @@ function selisihHtml(s) { return Math.abs(s) < 0.5 ? '<span class="muted">0</spa
 function aliRecalc(i) {
   const w = aliModel(S.vs.rencana.sub), r = w.rows[i], j = r.m.reduce((a, b) => a + b, 0), sel = j - r.pagu;
   $('#aj-' + i).textContent = fmt(j); $('#as-' + i).innerHTML = selisihHtml(sel); $('#ast-' + i).innerHTML = aliStatusBadge(Math.abs(sel) < 0.5 ? 'Sesuai' : 'x');
+  if (r.sub) {                                                      // baris induk ikut dihitung ulang
+    const G = aliGrp(w, r.g);
+    G.m.forEach((v, m) => { const c = $('#gm-' + r.g + '-' + m); if (c) c.textContent = fmt(v); });
+    $('#gj-' + r.g).textContent = fmt(G.j); $('#gs-' + r.g).innerHTML = selisihHtml(G.sel); $('#gst-' + r.g).innerHTML = aliStatusBadge(G.sesuai ? 'Sesuai' : 'x');
+  }
   for (let m = 0; m < 12; m++) $('#at-' + m).textContent = fmt(w.rows.reduce((a, x) => a + x.m[m], 0));
   $('#at-j').textContent = fmt(w.rows.reduce((a, x) => a + x.m.reduce((p, q) => p + q, 0), 0));
   w.dirty = true; const b = $('#ali-save'); if (b) b.disabled = false; const rs = $('[data-act=aliReset]'); if (rs) rs.disabled = false;
@@ -994,8 +1159,9 @@ ACT.aliSplit = el => {
 };
 ACT.aliTpl = async () => {
   const sub = S.vs.rencana.sub, w = aliModel(sub);
-  const aoa = [['Kode Rekening', 'Uraian', 'Pagu'].concat(BLN, ['Catatan'])].concat(w.rows.map(r => [r.rek, (MI.rek[r.rek] || {}).UraianRekening || '', r.pagu].concat(r.m, [r.cat])));
-  await xlsxDownload([{ name: 'Aliran Kas', aoa: aoa, cols: [16, 44, 16].concat(Array(12).fill(13), [30]) }], 'Template_AliranKas_' + slug(sub) + '_' + S.year + '.xlsx');
+  const aoa = [['Kode Rekening', 'Uraian', 'Sub Uraian', 'Pagu'].concat(BLN, ['Catatan'])].concat(w.rows.map(r => [r.rek, (MI.rek[r.rek] || {}).UraianRekening || '', r.sub, r.pagu].concat(r.m, [r.cat])));
+  const help = [['Petunjuk pengisian'], ['1. Satu baris = satu rekening tanpa sub, atau satu sub uraian.'], ['2. Rekening yang punya sub uraian: Kode Rekening diulang di setiap baris sub; isi per sub (bukan pada rekening).'], ['3. Kolom Sub Uraian harus sama persis dengan nama pada Rancangan Kegiatan.'], ['4. Status “Sesuai” dihitung per baris: jumlah Jan–Des harus sama dengan Pagu baris itu.'], ['5. Bulan yang terkunci tidak dapat diubah.']];
+  await xlsxDownload([{ name: 'Aliran Kas', aoa: aoa, cols: [16, 44, 32, 16].concat(Array(12).fill(13), [30]) }, { name: 'Petunjuk', aoa: help, cols: [110] }], 'Template_AliranKas_' + slug(sub) + '_' + S.year + '.xlsx');
 };
 ACT.aliUp = () => $('#f-ali').click();
 CHG.aliFile = async el => {
@@ -1004,8 +1170,17 @@ CHG.aliFile = async el => {
     const rows = await readXlsxFile(f), w = aliModel(S.vs.rencana.sub), errs = []; let n = 0;
     rows.forEach((r, i) => {
       const kode = String(pickKey(r, ['koderekening', 'nomorrekening', 'kode'])).trim(); if (!kode) return;
-      const row = w.rows.find(x => x.rek === kode);
-      if (!row) { errs.push('Baris ' + (i + 2) + ': rekening ' + kode + ' tidak ada pada rancangan Sub Kegiatan ini.'); return; }
+      const nmS = sname(pickKey(r, ['suburaian', 'sub-uraian', 'sub'])), L = w.rows.filter(x => x.rek === kode);
+      if (!L.length) { errs.push('Baris ' + (i + 2) + ': rekening ' + kode + ' tidak ada pada rancangan Sub Kegiatan ini.'); return; }
+      let row;
+      if (L[0].sub) {
+        if (!nmS) { errs.push('Baris ' + (i + 2) + ': rekening ' + kode + ' memiliki sub uraian; isi kolom Sub Uraian.'); return; }
+        row = L.find(x => x.key === skey(nmS));
+        if (!row) { errs.push('Baris ' + (i + 2) + ': sub uraian “' + nmS + '” tidak ada pada rekening ' + kode + '.'); return; }
+      } else {
+        if (nmS) { errs.push('Baris ' + (i + 2) + ': rekening ' + kode + ' tidak memiliki sub uraian “' + nmS + '”.'); return; }
+        row = L[0];
+      }
       const nm = BLN.map(b => { const v = pickKey(r, [lc(b)]); return v === '' ? null : parseNum(v); });
       for (let m = 0; m < 12; m++) {
         if (nm[m] === null) continue;
@@ -1023,13 +1198,18 @@ CHG.aliFile = async el => {
 };
 ACT.aliSave = async () => {
   const sub = S.vs.rencana.sub, w = aliModel(sub);
-  const items = w.rows.map(r => ({ rek: r.rek, bulan: r.m.map(rnd2), catatan: r.cat }));
-  const snap = snapshot(), ver = aliVer(sub) + 1;
-  P.ali = P.ali.filter(a => a.sub !== sub).concat(w.rows.map(r => { const j = r.m.reduce((a, b) => a + b, 0); return { sub: sub, rek: r.rek, m: r.m.slice(), cat: r.cat, st: Math.abs(j - r.pagu) < 0.5 ? 'Sesuai' : 'Belum sesuai', ver: ver }; }));
+  const items = w.rows.map(r => ({ rek: r.rek, sub: r.sub, bulan: r.m.map(rnd2), catatan: r.cat }));
+  const snap = snapshot(), ver = aliVer(sub) + 1, sesuai = r => Math.abs(r.m.reduce((a, b) => a + b, 0) - r.pagu) < 0.5;
+  P.asub = P.asub.filter(a => a.sub !== sub).concat(w.rows.filter(r => r.sub).map(r => ({ sub: sub, rek: r.rek, nama: r.sub, key: r.key, m: r.m.slice(), cat: r.cat, st: sesuai(r) ? 'Sesuai' : 'Belum sesuai', ver: ver })));
+  const by = {}; w.rows.forEach(r => (by[r.rek] = by[r.rek] || []).push(r));
+  P.ali = P.ali.filter(a => a.sub !== sub).concat(Object.keys(by).map(rek => {
+    const L = by[rek];
+    return { sub: sub, rek: rek, m: Array.from({ length: 12 }, (_, k) => L.reduce((t, x) => t + x.m[k], 0)), cat: L[0].sub ? '' : L[0].cat, st: L.every(sesuai) ? 'Sesuai' : 'Belum sesuai', ver: ver };
+  }));
   reindex(P); w.dirty = false; render();
   const r = await api('apiAliranSave', S.year, sub, items);
   if (r.success) { applySliceRancAli(sub, r.data); delete W['ali|' + S.year + '|' + sub]; toast(r.message, 'ok'); buildNav(); render(); }
-  else { restoreSnap(snap); aliModel(sub).dirty = true; render(); toast(r.message, 'err'); }
+  else { restoreSnap(snap); aliModel(sub).dirty = true; render(); toast(r.message, 'err', 7000); }
 };
 
 /* ---- c. Target kinerja (otomatis) ---- */
@@ -1084,23 +1264,49 @@ ACT.totXls = async el => {
 };
 
 /* ============================ INPUT REALISASI ============================= */
+/* Model input realisasi: satu baris per rekening. Rekening ber-sub memuat subs[] (input ada di tiap sub);
+   fisik (prog) tetap per rekening. */
 function realModel(b, sub) {
   const key = 'real|' + S.year + '|' + b + '|' + sub;
   return getW(key, () => {
     const rows = (P.rancBy[sub] || []).map(r => {
-      const k = P.rkBy[b + '|' + sub + '|' + r.rek], f = P.rfBy[b + '|' + sub + '|' + r.rek];
-      return { rek: r.rek, nilai: k ? k.v : 0, ket: k ? k.ket : '', prog: f ? f.p : progOf(sub, r.rek, b - 1) };
+      const f = P.rfBy[b + '|' + sub + '|' + r.rek], prog = f ? f.p : progOf(sub, r.rek, b - 1), ss = subsOf(sub, r.rek);
+      if (ss.length) return { rek: r.rek, prog: prog, subs: ss.map(s => { const k = P.rksubBy[b + '|' + sub + '|' + r.rek + '|' + s.key]; return { nama: s.nama, key: s.key, nilai: k ? k.v : 0, ket: k ? k.ket : '' }; }) };
+      const k = P.rkBy[b + '|' + sub + '|' + r.rek];
+      return { rek: r.rek, prog: prog, nilai: k ? k.v : 0, ket: k ? k.ket : '', subs: null };
     });
     const m = { rows: rows, restored: false };
     // Pulihkan draft lokal bila ada (belum terkirim)
     const dr = S.user && lsGet('draft:' + S.user.email + ':' + S.year + ':' + b + ':' + sub);
     const ms = monthStatus(b, sub);
     if (dr && dr.rows && (!ms.st || ms.st === ST.DRAFT || ms.st === ST.NO)) {
-      rows.forEach(r => { const d = dr.rows.find(x => x.rek === r.rek); if (d) { r.nilai = num(d.nilai); r.ket = d.ket || ''; r.prog = num(d.prog); } });
+      rows.forEach(r => {
+        const d = dr.rows.find(x => x.rek === r.rek); if (!d) return;
+        r.prog = num(d.prog);
+        if (r.subs) r.subs.forEach(s => { const ds = (d.subs || []).find(x => x.key === s.key); if (ds) { s.nilai = num(ds.nilai); s.ket = ds.ket || ''; } });
+        else { r.nilai = num(d.nilai); r.ket = d.ket || ''; }
+      });
       m.restored = true; m.dirty = true;
     }
     return m;
   });
+}
+function rowTotal(r) { return r.subs ? r.subs.reduce((a, s) => a + num(s.nilai), 0) : num(r.nilai); }
+function rekPagu(sub, rek) { return ((P.rancBy[sub] || []).find(x => x.rek === rek) || {}).pagu || 0; }
+function realRekRow(r, i, pagu, prev, rc, tot, sisa, ed) {
+  const head = '<td class="sticky1"><span class="code">' + esc(r.rek) + '</span>' + (r.subs ? ' <span class="badge b-info">' + r.subs.length + ' sub uraian</span>' : '') + '<div class="help">' + esc((MI.rek[r.rek] || {}).UraianRekening || '') + '</div></td><td class="n">' + fmt(pagu) + '</td><td class="n">' + fmt(prev) + '</td><td class="n">' + fmt(rc) + '</td>';
+  if (r.subs) {
+    return '<tr class="row-par" data-i="' + i + '">' + head + '<td class="n b" id="rp-' + i + '">' + fmt(tot) + '</td><td class="n" id="rsp-' + i + '"><span class="' + (sisa < -0.5 ? 'neg' : '') + '">' + fmt(sisa) + '</span></td><td><span class="help">Diisi per sub uraian; total dijumlah otomatis</span></td></tr>';
+  }
+  return '<tr>' + head + '<td class="n">' + (ed ? '<input class="inp n ' + (sisa < -0.5 ? 'bad' : '') + '" inputmode="decimal" value="' + (r.nilai ? fmt(r.nilai) : '') + '" placeholder="0" data-inp="reNilai" data-chg="reNilaiFmt" data-i="' + i + '" aria-label="Realisasi ' + esc(r.rek) + '">' : fmt(r.nilai)) + '</td>' +
+    '<td class="n" id="rs-' + i + '"><span class="' + (sisa < -0.5 ? 'neg' : '') + '">' + fmt(sisa) + '</span></td>' +
+    '<td>' + (ed ? '<input class="inp txt" value="' + esc(r.ket) + '" maxlength="300" data-inp="reKet" data-i="' + i + '" placeholder="Keterangan" aria-label="Keterangan ' + esc(r.rek) + '">' : esc(r.ket)) + '</td></tr>';
+}
+function realSubRow(r, i, s, j, pagu, prev, rc, sisa, ed) {
+  return '<tr class="row-sub" data-i="' + i + '" data-j="' + j + '"><td class="sticky1"><div class="sub-ind"><span aria-hidden="true">↳</span><span>' + esc(s.nama) + '</span></div></td><td class="n">' + fmt(pagu) + '</td><td class="n">' + fmt(prev) + '</td><td class="n">' + fmt(rc) + '</td>' +
+    '<td class="n">' + (ed ? '<input class="inp n ' + (sisa < -0.5 ? 'bad' : '') + '" inputmode="decimal" value="' + (s.nilai ? fmt(s.nilai) : '') + '" placeholder="0" data-inp="reNilai" data-chg="reNilaiFmt" data-i="' + i + '" data-j="' + j + '" aria-label="Realisasi ' + esc(r.rek + ' ' + s.nama) + '">' : fmt(s.nilai)) + '</td>' +
+    '<td class="n" id="rs-' + i + '-' + j + '"><span class="' + (sisa < -0.5 ? 'neg' : '') + '">' + fmt(sisa) + '</span></td>' +
+    '<td>' + (ed ? '<input class="inp txt" value="' + esc(s.ket) + '" maxlength="300" data-inp="reKet" data-i="' + i + '" data-j="' + j + '" placeholder="Keterangan" aria-label="Keterangan ' + esc(r.rek + ' ' + s.nama) + '">' : esc(s.ket)) + '</td></tr>';
 }
 const saveDraftLocal = debounce(() => {
   const st = S.vs.real; if (!st || S.view !== 'realisasi' || !S.user) return;
@@ -1137,18 +1343,16 @@ V.realisasi = function () {
   if (!ed && !lk && ms.st && !canK(sub)) bn += '';
   h += '<div class="stack mb16">' + bn + '</div>';
 
-  // Tabel keuangan
+  // Tabel keuangan (rekening ber-sub: baris induk + satu baris input per sub uraian)
   let tp = 0, tprev = 0, tr = 0, tn = 0;
-  h += '<div class="card mb16"><div class="card-h"><div><h3>Realisasi Keuangan — ' + BLN_FULL[b - 1] + '</h3><span class="sub">Sisa = Pagu − realisasi s.d. bulan lalu − realisasi bulan ini</span></div><div class="flex gap8 wrap">' +
+  h += '<div class="card mb16"><div class="card-h"><div><h3>Realisasi Keuangan — ' + BLN_FULL[b - 1] + '</h3><span class="sub">Sisa = Pagu − realisasi s.d. bulan lalu − realisasi bulan ini' + (w.rows.some(r => r.subs) ? ' · dihitung per sub uraian' : '') + '</span></div><div class="flex gap8 wrap">' +
     (ed ? '<button class="btn btn-secondary btn-sm" data-act="reTpl">' + ic('download', 'sm') + 'Template Excel</button><button class="btn btn-secondary btn-sm" data-act="reUp">' + ic('upload', 'sm') + 'Unggah Excel</button><input type="file" id="f-real" class="hidden" accept=".xlsx,.xls,.csv" data-chg="reFile">' : '') + '</div></div>' +
     '<div class="tbl-wrap"><table class="t"><thead><tr><th class="sticky1" style="min-width:230px">Rekening</th><th class="n">Pagu</th><th class="n">Realisasi s.d. Bulan Lalu</th><th class="n">Rencana Kas Bulan Ini</th><th class="n" style="min-width:170px">Realisasi Bulan Ini</th><th class="n">Sisa Anggaran</th><th style="min-width:200px">Keterangan</th></tr></thead><tbody>';
   w.rows.forEach((r, i) => {
-    const pagu = (P.rancBy[sub].find(x => x.rek === r.rek) || {}).pagu || 0, prev = realRange(sub, r.rek, 1, b - 1, 'cnt'), rc = tgtRange(sub, r.rek, b, b), sisa = pagu - prev - num(r.nilai);
-    tp += pagu; tprev += prev; tr += num(r.nilai); tn += rc;
-    h += '<tr><td class="sticky1"><span class="code">' + esc(r.rek) + '</span><div class="help">' + esc((MI.rek[r.rek] || {}).UraianRekening || '') + '</div></td><td class="n">' + fmt(pagu) + '</td><td class="n">' + fmt(prev) + '</td><td class="n">' + fmt(rc) + '</td>' +
-      '<td class="n">' + (ed ? '<input class="inp n ' + (sisa < -0.5 ? 'bad' : '') + '" inputmode="decimal" value="' + (r.nilai ? fmt(r.nilai) : '') + '" placeholder="0" data-inp="reNilai" data-chg="reNilaiFmt" data-i="' + i + '" aria-label="Realisasi ' + esc(r.rek) + '">' : fmt(r.nilai)) + '</td>' +
-      '<td class="n" id="rs-' + i + '"><span class="' + (sisa < -0.5 ? 'neg' : '') + '">' + fmt(sisa) + '</span></td>' +
-      '<td>' + (ed ? '<input class="inp txt" value="' + esc(r.ket) + '" maxlength="300" data-inp="reKet" data-i="' + i + '" placeholder="Keterangan" aria-label="Keterangan ' + esc(r.rek) + '">' : esc(r.ket)) + '</td></tr>';
+    const pagu = rekPagu(sub, r.rek), prev = realRange(sub, r.rek, 1, b - 1, 'cnt'), rc = tgtRange(sub, r.rek, b, b), tot = rowTotal(r), sisa = pagu - prev - tot;
+    tp += pagu; tprev += prev; tr += tot; tn += rc;
+    h += realRekRow(r, i, pagu, prev, rc, tot, sisa, ed);
+    if (r.subs) r.subs.forEach((s, j) => { const ps = paguSubUr(sub, r.rek, s.key), pv = realRangeSubUr(sub, r.rek, s.key, 1, b - 1, 'cnt'); h += realSubRow(r, i, s, j, ps, pv, tgtSubUr(sub, r.rek, s.key, b, b), ps - pv - num(s.nilai), ed); });
   });
   h += '</tbody><tfoot><tr class="tot"><td class="sticky1">Total</td><td class="n">' + fmt(tp) + '</td><td class="n">' + fmt(tprev) + '</td><td class="n">' + fmt(tn) + '</td><td class="n" id="rt-n">' + fmt(tr) + '</td><td class="n" id="rt-s">' + fmt(tp - tprev - tr) + '</td><td></td></tr></tfoot></table></div></div>';
 
@@ -1173,24 +1377,37 @@ CHG.reSub = el => { S.vs.real.sub = el.value; render(); };
 ACT.reBulan = el => { S.vs.real.bulan = Number(el.dataset.b); render(); };
 function realRecalc() {
   const st = S.vs.real, w = realModel(st.bulan, st.sub), sub = st.sub, b = st.bulan, tot = paguSub(sub);
+  const sisaHtml = v => '<span class="' + (v < -0.5 ? 'neg' : '') + '">' + fmt(v) + '</span>';
   let tp = 0, tprev = 0, tr = 0, tf = 0;
   w.rows.forEach((r, i) => {
-    const pagu = (P.rancBy[sub].find(x => x.rek === r.rek) || {}).pagu || 0, prev = realRange(sub, r.rek, 1, b - 1, 'cnt'), sisa = pagu - prev - num(r.nilai);
-    tp += pagu; tprev += prev; tr += num(r.nilai); tf += (tot ? pagu / tot : 0) * num(r.prog);
-    const c = $('#rs-' + i); if (c) c.innerHTML = '<span class="' + (sisa < -0.5 ? 'neg' : '') + '">' + fmt(sisa) + '</span>';
+    const pagu = rekPagu(sub, r.rek), prev = realRange(sub, r.rek, 1, b - 1, 'cnt'), t = rowTotal(r), sisa = pagu - prev - t;
+    tp += pagu; tprev += prev; tr += t; tf += (tot ? pagu / tot : 0) * num(r.prog);
+    if (r.subs) {
+      const c = $('#rp-' + i); if (c) c.textContent = fmt(t);
+      const cs = $('#rsp-' + i); if (cs) cs.innerHTML = sisaHtml(sisa);
+      r.subs.forEach((s, j) => {
+        const sr = paguSubUr(sub, r.rek, s.key) - realRangeSubUr(sub, r.rek, s.key, 1, b - 1, 'cnt') - num(s.nilai);
+        const c2 = $('#rs-' + i + '-' + j); if (c2) c2.innerHTML = sisaHtml(sr);
+        const inp = $('input[data-inp=reNilai][data-i="' + i + '"][data-j="' + j + '"]'); if (inp) inp.classList.toggle('bad', sr < -0.5);
+      });
+    } else {
+      const c = $('#rs-' + i); if (c) c.innerHTML = sisaHtml(sisa);
+      const inp = $('input[data-inp=reNilai][data-i="' + i + '"]'); if (inp) inp.classList.toggle('bad', sisa < -0.5);
+    }
     const f = $('#rf-' + i); if (f) f.textContent = pct100((tot ? pagu / tot : 0) * num(r.prog), 2);
-    const inp = $('input[data-inp=reNilai][data-i="' + i + '"]'); if (inp) inp.classList.toggle('bad', sisa < -0.5);
   });
   $('#rt-n').textContent = fmt(tr); $('#rt-s').textContent = fmt(tp - tprev - tr); $('#rf-t').textContent = pct100(tf, 2);
 }
-INP.reNilai = el => { const w = realModel(S.vs.real.bulan, S.vs.real.sub); w.rows[Number(el.dataset.i)].nilai = Math.max(0, parseNum(el.value)); w.dirty = true; realRecalc(); saveDraftLocal(); };
-CHG.reNilaiFmt = el => { const w = realModel(S.vs.real.bulan, S.vs.real.sub), v = w.rows[Number(el.dataset.i)].nilai; el.value = v ? fmt(v) : ''; };
-INP.reKet = el => { const w = realModel(S.vs.real.bulan, S.vs.real.sub); w.rows[Number(el.dataset.i)].ket = el.value; w.dirty = true; saveDraftLocal(); };
+function realCell(w, el) { const r = w.rows[Number(el.dataset.i)]; return el.dataset.j !== undefined ? r.subs[Number(el.dataset.j)] : r; }
+INP.reNilai = el => { const w = realModel(S.vs.real.bulan, S.vs.real.sub); realCell(w, el).nilai = Math.max(0, parseNum(el.value)); w.dirty = true; realRecalc(); saveDraftLocal(); };
+CHG.reNilaiFmt = el => { const w = realModel(S.vs.real.bulan, S.vs.real.sub), v = realCell(w, el).nilai; el.value = v ? fmt(v) : ''; };
+INP.reKet = el => { const w = realModel(S.vs.real.bulan, S.vs.real.sub); realCell(w, el).ket = el.value; w.dirty = true; saveDraftLocal(); };
 INP.reProg = el => { const w = realModel(S.vs.real.bulan, S.vs.real.sub); let v = parseNum(el.value); v = Math.max(0, Math.min(100, v)); w.rows[Number(el.dataset.i)].prog = v; w.dirty = true; el.classList.toggle('bad', parseNum(el.value) > 100); realRecalc(); saveDraftLocal(); };
 ACT.reTpl = async () => {
-  const st = S.vs.real, w = realModel(st.bulan, st.sub);
-  const aoa = [['Kode Rekening', 'Uraian (abaikan)', 'Realisasi', '% Fisik', 'Keterangan']].concat(w.rows.map(r => [r.rek, (MI.rek[r.rek] || {}).UraianRekening || '', r.nilai, r.prog, r.ket]));
-  await xlsxDownload([{ name: 'Realisasi', aoa: aoa, cols: [16, 44, 16, 10, 40] }], 'Template_Realisasi_' + slug(st.sub) + '_' + BLN[st.bulan - 1] + '_' + S.year + '.xlsx');
+  const st = S.vs.real, w = realModel(st.bulan, st.sub), aoa = [['Kode Rekening', 'Uraian (abaikan)', 'Sub Uraian', 'Realisasi', '% Fisik', 'Keterangan']];
+  w.rows.forEach(r => { const u = (MI.rek[r.rek] || {}).UraianRekening || ''; if (r.subs) r.subs.forEach(s => aoa.push([r.rek, u, s.nama, s.nilai, r.prog, s.ket])); else aoa.push([r.rek, u, '', r.nilai, r.prog, r.ket]); });
+  const help = [['Petunjuk pengisian'], ['1. Satu baris = satu rekening tanpa sub, atau satu sub uraian.'], ['2. Rekening yang punya sub uraian: Kode Rekening diulang di setiap baris sub; isi Realisasi dan Keterangan per sub.'], ['3. Kolom Sub Uraian harus sama persis dengan nama pada Rancangan Kegiatan.'], ['4. % Fisik tetap per rekening (isi pada salah satu baris sub, atau samakan di semua baris sub rekening itu).'], ['5. Total realisasi rekening dijumlah otomatis dari sub-nya.']];
+  await xlsxDownload([{ name: 'Realisasi', aoa: aoa, cols: [16, 44, 32, 16, 10, 40] }, { name: 'Petunjuk', aoa: help, cols: [110] }], 'Template_Realisasi_' + slug(st.sub) + '_' + BLN[st.bulan - 1] + '_' + S.year + '.xlsx');
 };
 ACT.reUp = () => $('#f-real').click();
 CHG.reFile = async el => {
@@ -1199,12 +1416,18 @@ CHG.reFile = async el => {
     const rows = await readXlsxFile(f), st = S.vs.real, w = realModel(st.bulan, st.sub), errs = []; let n = 0;
     rows.forEach((r, i) => {
       const kode = String(pickKey(r, ['koderekening', 'nomorrekening', 'kode'])).trim(); if (!kode) return;
-      const row = w.rows.find(x => x.rek === kode);
+      const row = w.rows.find(x => x.rek === kode), nmS = sname(pickKey(r, ['suburaian', 'sub-uraian', 'sub']));
       if (!row) { errs.push('Baris ' + (i + 2) + ': rekening ' + kode + ' tidak ada pada rancangan.'); return; }
+      let tgt = row;
+      if (row.subs) {
+        if (!nmS) { errs.push('Baris ' + (i + 2) + ': rekening ' + kode + ' memiliki sub uraian; isi kolom Sub Uraian.'); return; }
+        tgt = row.subs.find(x => x.key === skey(nmS));
+        if (!tgt) { errs.push('Baris ' + (i + 2) + ': sub uraian “' + nmS + '” tidak ada pada rekening ' + kode + '.'); return; }
+      } else if (nmS) { errs.push('Baris ' + (i + 2) + ': rekening ' + kode + ' tidak memiliki sub uraian “' + nmS + '”.'); return; }
       const v = pickKey(r, ['realisasi', 'realisasibulanini', 'nilai']), fp = pickKey(r, ['fisik', '%fisik', 'progres', 'persenfisik']), kt = pickKey(r, ['keterangan']);
-      if (v !== '') { const x = parseNum(v); if (x < 0) { errs.push('Baris ' + (i + 2) + ': realisasi negatif.'); return; } row.nilai = x; }
+      if (v !== '') { const x = parseNum(v); if (x < 0) { errs.push('Baris ' + (i + 2) + ': realisasi negatif.'); return; } tgt.nilai = x; }
       if (fp !== '') { const x = parseNum(fp); if (x < 0 || x > 100) { errs.push('Baris ' + (i + 2) + ': % fisik harus 0–100.'); return; } row.prog = x; }
-      if (kt !== '') row.ket = String(kt).substr(0, 300);
+      if (kt !== '') tgt.ket = String(kt).substr(0, 300);
       n++;
     });
     w.dirty = true; render(); saveDraftLocal();
@@ -1215,21 +1438,29 @@ CHG.reFile = async el => {
 ACT.reSave = async el => {
   const st = S.vs.real, b = st.bulan, sub = st.sub, submit = el.dataset.submit === '1', w = realModel(b, sub), k = canK(sub);
   const over = [];
-  w.rows.forEach(r => { const pagu = (P.rancBy[sub].find(x => x.rek === r.rek) || {}).pagu || 0, prev = realRange(sub, r.rek, 1, b - 1, 'cnt'); if (pagu - prev - num(r.nilai) < -0.5) over.push(r.rek); });
-  if (over.length && validasiStrict()) { toast('Realisasi melebihi sisa anggaran pada rekening: ' + over.join(', ') + '.', 'err'); return; }
-  if (over.length && !(await confirmBox('Realisasi melebihi sisa', 'Rekening <b>' + esc(over.join(', ')) + '</b> melebihi sisa anggaran. Tetap simpan?', 'Tetap simpan'))) return;
-  if (submit && !w.rows.some(r => num(r.nilai) > 0) && !(await confirmBox('Realisasi kosong', 'Seluruh realisasi bulan ini bernilai 0. Tetap ' + (k ? 'verifikasi' : 'kirim') + '?', 'Ya, lanjutkan'))) return;
-  const keu = w.rows.map(r => ({ rek: r.rek, nilai: rnd2(r.nilai), ket: r.ket })), fis = w.rows.map(r => ({ rek: r.rek, prog: rnd2(r.prog) }));
+  w.rows.forEach(r => {
+    if (r.subs) r.subs.forEach(s => { if (paguSubUr(sub, r.rek, s.key) - realRangeSubUr(sub, r.rek, s.key, 1, b - 1, 'cnt') - num(s.nilai) < -0.5) over.push(r.rek + ' › ' + s.nama); });
+    else if (rekPagu(sub, r.rek) - realRange(sub, r.rek, 1, b - 1, 'cnt') - num(r.nilai) < -0.5) over.push(r.rek);
+  });
+  if (over.length && validasiStrict()) { toast('Realisasi melebihi sisa anggaran pada: ' + over.join(', ') + '.', 'err', 7000); return; }
+  if (over.length && !(await confirmBox('Realisasi melebihi sisa', 'Baris <b>' + esc(over.join(', ')) + '</b> melebihi sisa anggaran. Tetap simpan?', 'Tetap simpan'))) return;
+  if (submit && !w.rows.some(r => rowTotal(r) > 0) && !(await confirmBox('Realisasi kosong', 'Seluruh realisasi bulan ini bernilai 0. Tetap ' + (k ? 'verifikasi' : 'kirim') + '?', 'Ya, lanjutkan'))) return;
+  const keu = [];
+  w.rows.forEach(r => { if (r.subs) r.subs.forEach(s => keu.push({ rek: r.rek, sub: s.nama, nilai: rnd2(s.nilai), ket: s.ket })); else keu.push({ rek: r.rek, nilai: rnd2(r.nilai), ket: r.ket }); });
+  const fis = w.rows.map(r => ({ rek: r.rek, prog: rnd2(r.prog) }));
   const stat = submit ? (k ? ST.OK : ST.WAIT) : ST.DRAFT, nowS = nowIsoLocal(), snap = snapshot();
-  // Optimistic UI
-  P.rk = P.rk.filter(r => !(r.b === b && r.sub === sub)).concat(keu.map(x => ({ b: b, sub: sub, rek: x.rek, v: x.nilai, ket: x.ket, st: stat, by: S.user.email, at: nowS, ver: stat === ST.OK ? S.user.email : '', vnote: '', vat: stat === ST.OK ? nowS : '' })));
+  const meta = { b: b, sub: sub, st: stat, by: S.user.email, at: nowS, ver: stat === ST.OK ? S.user.email : '', vnote: '', vat: stat === ST.OK ? nowS : '' };
+  // Optimistic UI: total per rekening + rincian per sub
+  P.rk = P.rk.filter(r => !(r.b === b && r.sub === sub)).concat(w.rows.map(r => Object.assign({ rek: r.rek, v: rnd2(rowTotal(r)), ket: r.subs ? '' : r.ket }, meta)));
+  P.rksub = P.rksub.filter(r => !(r.b === b && r.sub === sub));
+  w.rows.forEach(r => { if (r.subs) r.subs.forEach(s => P.rksub.push({ b: b, sub: sub, rek: r.rek, nama: s.nama, key: s.key, v: rnd2(s.nilai), ket: s.ket, st: stat })); });
   P.rf = P.rf.filter(r => !(r.b === b && r.sub === sub)).concat(fis.map(x => ({ b: b, sub: sub, rek: x.rek, p: x.prog, st: stat })));
   reindex(P); w.dirty = false; w.restored = false; buildNav(); render();
   const r = await api('apiRealisasiSave', S.year, b, sub, keu, fis, submit);
   if (r.success) {
     applySliceReal(b, sub, r.data); lsDel('draft:' + S.user.email + ':' + S.year + ':' + b + ':' + sub); delete W['real|' + S.year + '|' + b + '|' + sub];
     toast(r.message, 'ok'); (r.warnings || []).forEach(m => toast(m, 'warn', 7000)); buildNav(); render();
-  } else { restoreSnap(snap); realModel(b, sub).dirty = true; buildNav(); render(); toast(r.message, 'err'); }
+  } else { restoreSnap(snap); realModel(b, sub).dirty = true; buildNav(); render(); toast(r.message, 'err', 7000); }
 };
 
 /* ============================== VERIFIKASI ================================ */
@@ -1237,6 +1468,17 @@ function verifGroups(status) {
   const g = {};
   P.rk.forEach(r => { if (r.st === status && canK(r.sub)) { const k = r.b + '|' + r.sub; (g[k] = g[k] || { key: k, b: r.b, sub: r.sub, by: r.by, at: r.at, ver: r.ver, vat: r.vat, vnote: r.vnote, rows: [] }).rows.push(r); } });
   return Object.keys(g).map(k => g[k]).sort((a, b) => (b.at || '').localeCompare(a.at || ''));
+}
+/** Rincian satu rekening pada layar Verifikasi; rekening ber-sub diikuti baris per sub uraian. */
+function verifRow(g, r) {
+  const pg = (P.rancBy[g.sub] || []).find(x => x.rek === r.rek), pagu = pg ? pg.pagu : 0, prev = realRange(g.sub, r.rek, 1, g.b - 1, 'cnt'), sisa = pagu - prev - r.v, f = P.rfBy[g.b + '|' + g.sub + '|' + r.rek];
+  const ss = P.rksub.filter(x => x.b === g.b && x.sub === g.sub && x.rek === r.rek);
+  let h = '<tr class="' + (ss.length ? 'row-par' : '') + '"><td><span class="code">' + esc(r.rek) + '</span> ' + esc((MI.rek[r.rek] || {}).UraianRekening || '') + (ss.length ? ' <span class="badge b-info">' + ss.length + ' sub uraian</span>' : '') + '</td><td class="n">' + fmt(pagu) + '</td><td class="n">' + fmt(prev) + '</td><td class="n b">' + fmt(r.v) + '</td><td class="n ' + (sisa < -0.5 ? 'neg' : '') + '">' + fmt(sisa) + '</td><td class="n">' + (f ? pct100(f.p) : '-') + '</td><td>' + esc(r.ket) + '</td></tr>';
+  ss.forEach(s => {
+    const ps = paguSubUr(g.sub, r.rek, s.key), pv = realRangeSubUr(g.sub, r.rek, s.key, 1, g.b - 1, 'cnt'), sr = ps - pv - s.v;
+    h += '<tr class="row-sub"><td><div class="sub-ind"><span aria-hidden="true">↳</span>' + esc(s.nama) + '</div></td><td class="n">' + fmt(ps) + '</td><td class="n">' + fmt(pv) + '</td><td class="n b">' + fmt(s.v) + '</td><td class="n ' + (sr < -0.5 ? 'neg' : '') + '">' + fmt(sr) + '</td><td class="n muted">–</td><td>' + esc(s.ket) + '</td></tr>';
+  });
+  return h;
 }
 V.verifikasi = function () {
   const st = vstate('verif', { tab: ST.WAIT, open: {} });
@@ -1253,9 +1495,8 @@ V.verifikasi = function () {
       '<button class="btn btn-secondary btn-sm" data-act="vOpen" data-k="' + g.key + '" aria-expanded="' + open + '">' + ic(open ? 'eyeoff' : 'eye', 'sm') + (open ? 'Sembunyikan' : 'Rincian') + '</button>' +
       (g.rows[0].st === ST.WAIT ? '<button class="btn btn-secondary btn-sm" style="color:var(--err-t)" data-act="vTolak" data-k="' + g.key + '">' + ic('x', 'sm') + 'Tolak</button><button class="btn btn-primary btn-sm" data-act="vSetuju" data-k="' + g.key + '">' + ic('check', 'sm') + 'Setujui</button>' : '') + '</div></div>';
     if (open) {
-      d += '<div class="tbl-wrap"><table class="t"><thead><tr><th>Rekening</th><th class="n">Pagu</th><th class="n">s.d. Bulan Lalu</th><th class="n">Realisasi</th><th class="n">Sisa</th><th class="n">% Fisik</th><th>Keterangan</th></tr></thead><tbody>' +
-        g.rows.map(r => { const pg = (P.rancBy[g.sub] || []).find(x => x.rek === r.rek), pagu = pg ? pg.pagu : 0, prev = realRange(g.sub, r.rek, 1, g.b - 1, 'cnt'), sisa = pagu - prev - r.v, f = P.rfBy[g.b + '|' + g.sub + '|' + r.rek];
-          return '<tr><td><span class="code">' + esc(r.rek) + '</span> ' + esc((MI.rek[r.rek] || {}).UraianRekening || '') + '</td><td class="n">' + fmt(pagu) + '</td><td class="n">' + fmt(prev) + '</td><td class="n b">' + fmt(r.v) + '</td><td class="n ' + (sisa < -0.5 ? 'neg' : '') + '">' + fmt(sisa) + '</td><td class="n">' + (f ? pct100(f.p) : '-') + '</td><td>' + esc(r.ket) + '</td></tr>'; }).join('') + '</tbody></table></div>';
+      d += '<div class="tbl-wrap"><table class="t"><thead><tr><th>Rekening / Sub Uraian</th><th class="n">Pagu</th><th class="n">s.d. Bulan Lalu</th><th class="n">Realisasi</th><th class="n">Sisa</th><th class="n">% Fisik</th><th>Keterangan</th></tr></thead><tbody>' +
+        g.rows.map(r => verifRow(g, r)).join('') + '</tbody></table></div>';
     }
     return d + '</div>';
   }).join('') + '</div>';
@@ -1267,6 +1508,7 @@ async function verifApply(g, aksi, catatan) {
   const target = aksi === 'setuju' ? ST.OK : ST.NO, nowS = nowIsoLocal(), snap = snapshot();
   P.rk.forEach(r => { if (r.b === g.b && r.sub === g.sub && r.st === ST.WAIT) { r.st = target; r.ver = S.user.email; r.vnote = catatan || ''; r.vat = nowS; } });
   P.rf.forEach(r => { if (r.b === g.b && r.sub === g.sub && r.st === ST.WAIT) r.st = target; });
+  P.rksub.forEach(r => { if (r.b === g.b && r.sub === g.sub && r.st === ST.WAIT) r.st = target; });
   reindex(P); buildNav(); render();
   const r = await api('apiVerifikasi', S.year, g.b, g.sub, aksi, catatan || '');
   if (r.success) { applySliceReal(g.b, g.sub, r.data); toast(r.message, 'ok'); buildNav(); render(); return true; }
@@ -1291,7 +1533,7 @@ ACT.verifAll = async () => {
 /* ================================ LAPORAN ================================= */
 const TW = [[1, 3], [4, 6], [7, 9], [10, 12]], SEM = [[1, 6], [7, 12]];
 function lapSubs(st) { return (st.sub ? [st.sub] : P.subs).filter(s => (P.rancBy[s] || []).length); }
-function cellFmt(t, v) { return t === 'rp' ? fmt(v) : t === 'pct' ? pct(v) : t === 'pct100' ? pct100(v) : esc(v); }
+function cellFmt(t, v) { if (v === null || v === undefined) return '<span class="muted">–</span>'; return t === 'rp' ? fmt(v) : t === 'pct' ? pct(v) : t === 'pct100' ? pct100(v) : esc(v); }
 function lapPeriode(st) {
   if (st.tab === 'tw') return { from: TW[st.tw - 1][0], to: TW[st.tw - 1][1], label: 'Triwulan ' + ROMAWI[st.tw] + ' Tahun ' + S.year + ' (' + BLN_FULL[TW[st.tw - 1][0] - 1] + ' – ' + BLN_FULL[TW[st.tw - 1][1] - 1] + ')' };
   if (st.tab === 'sem') return { from: SEM[st.sem - 1][0], to: SEM[st.sem - 1][1], label: 'Semester ' + ROMAWI[st.sem] + ' Tahun ' + S.year + ' (' + BLN_FULL[SEM[st.sem - 1][0] - 1] + ' – ' + BLN_FULL[SEM[st.sem - 1][1] - 1] + ')' };
@@ -1306,13 +1548,20 @@ function lapModel(st) {
   const pagu = sum('pagu');
   const kegName = s => { const g = kegOfSub(s); return g ? g.NamaKegiatan : ''; };
   const subName = s => s + ' — ' + ((MI.sub[s] || {}).NamaSubKegiatan || '');
+  // Rekening ber-sub: baris rekening (total) + rincian sub (tampil bila dibuka)
+  const addRow = (c, i, v, dv) => {
+    const row = { k: 'row', v: v };
+    if (i.subs && i.subs.length) { row.key = c.sub + '|' + i.kode; row.open = lapOpen(row.key); row.det = i.subs.map(sb => ({ v: dv(sb) })); }
+    m.rows.push(row);
+  };
   if (tab === 'keu') {
     m.title = 'Laporan Realisasi Keuangan';
     m.cols = [{ h: 'Nama Kegiatan', t: 'txt', xl: 1, w: 34 }, { h: 'Kode & Nama Sub Kegiatan', t: 'txt', xl: 1, w: 44 }, { h: 'Kode Rekening', t: 'txt', w: 16 }, { h: 'Uraian', t: 'txt', w: 46 }, { h: 'Pagu', t: 'rp', w: 16 },
       { h: 'Realisasi Bulan Ini', t: 'rp', w: 18 }, { h: 'Realisasi s.d. Bulan Lalu', t: 'rp', w: 20 }, { h: 'Realisasi s.d. Bulan Ini', t: 'rp', w: 20 }, { h: 'Sisa Anggaran', t: 'rp', w: 16 }];
     calcs.forEach(c => {
       m.rows.push({ k: 'grp', label: subName(c.sub) + '  ·  ' + kegName(c.sub) });
-      c.items.forEach(i => m.rows.push({ k: 'row', v: [kegName(c.sub), subName(c.sub), i.kode, i.uraian, i.pagu, i.realPer, i.realPrev, i.realCum, i.sisa] }));
+      c.items.forEach(i => addRow(c, i, [kegName(c.sub), subName(c.sub), i.kode, i.uraian, i.pagu, i.realPer, i.realPrev, i.realCum, i.sisa],
+        sb => [kegName(c.sub), subName(c.sub), i.kode, '↳ ' + sb.nama, sb.pagu, sb.realPer, sb.realPrev, sb.realCum, sb.sisa]));
       m.rows.push({ k: 'sub', v: ['', '', '', 'Subtotal ' + c.sub, c.pagu, c.realPer, c.realPrev, c.realCum, c.sisa] });
     });
     m.rows.push({ k: 'tot', v: ['', '', '', 'TOTAL', pagu, sum('realPer'), sum('realPrev'), sum('realCum'), sum('sisa')] });
@@ -1323,7 +1572,8 @@ function lapModel(st) {
       { h: '% Rencana Fisik', t: 'pct', w: 12 }, { h: '% Realisasi Fisik', t: 'pct100', w: 12 }, { h: '% Target Keuangan', t: 'pct', w: 12 }, { h: '% Realisasi Keuangan', t: 'pct', w: 12 }, { h: 'Keterangan', t: 'txt', w: 30 }];
     calcs.forEach(c => {
       m.rows.push({ k: 'grp', label: subName(c.sub) + '  ·  ' + kegName(c.sub) });
-      c.items.forEach(i => m.rows.push({ k: 'row', v: [kegName(c.sub), subName(c.sub), i.kode, i.uraian, i.pagu, i.realCum, i.pTgt, i.prog, i.pTgt, i.pReal, i.ket] }));
+      c.items.forEach(i => addRow(c, i, [kegName(c.sub), subName(c.sub), i.kode, i.uraian, i.pagu, i.realCum, i.pTgt, i.prog, i.pTgt, i.pReal, i.ket],
+        sb => [kegName(c.sub), subName(c.sub), i.kode, '↳ ' + sb.nama, sb.pagu, sb.realCum, sb.pTgt, null, sb.pTgt, sb.pReal, '']));
       m.rows.push({ k: 'sub', v: ['', '', '', 'Subtotal ' + c.sub, c.pagu, c.realCum, c.pTgt, c.fisik, c.pTgt, c.pReal, ''] });
     });
     const tg = sum('tgtCum'), rc = sum('realCum'), fis = pagu ? calcs.reduce((a, c) => a + c.fisik * c.pagu, 0) / pagu : 0;
@@ -1340,13 +1590,19 @@ function lapModel(st) {
     calcs.forEach(c => {
       m.rows.push({ k: 'grp', label: subName(c.sub) + '  ·  ' + kegName(c.sub) });
       const monthTot = Array(len).fill(0);
-      c.items.forEach(i => { const v = mv(c.sub, i.kode); v.forEach((x, j) => monthTot[j] += x); m.rows.push({ k: 'row', v: [kegName(c.sub), subName(c.sub), i.kode, i.uraian, i.pagu].concat(v, [i.realPer, i.realPrev, i.realCum, i.sisa, i.pReal]) }); });
+      c.items.forEach(i => {
+        const v = mv(c.sub, i.kode); v.forEach((x, j) => monthTot[j] += x);
+        addRow(c, i, [kegName(c.sub), subName(c.sub), i.kode, i.uraian, i.pagu].concat(v, [i.realPer, i.realPrev, i.realCum, i.sisa, i.pReal]),
+          sb => [kegName(c.sub), subName(c.sub), i.kode, '↳ ' + sb.nama, sb.pagu].concat(ml.map(b => realOfSubUr(c.sub, i.kode, sb.key, b, mode)), [sb.realPer, sb.realPrev, sb.realCum, sb.sisa, sb.pReal]));
+      });
       m.rows.push({ k: 'sub', v: ['', '', '', 'Subtotal ' + c.sub, c.pagu].concat(monthTot, [c.realPer, c.realPrev, c.realCum, c.sisa, c.pReal]) });
     });
     const mt = ml.map(b => calcs.reduce((a, c) => a + c.items.reduce((x, i) => x + realOf(c.sub, i.kode, b, mode), 0), 0));
     m.rows.push({ k: 'tot', v: ['', '', '', 'TOTAL', pagu].concat(mt, [sum('realPer'), sum('realPrev'), sum('realCum'), sum('sisa'), pagu ? sum('realCum') / pagu : 0]) });
     m.summary = [['Total Pagu', rp(pagu)], ['Realisasi Periode', rp(sum('realPer'))], ['Realisasi s.d. Periode Lalu', rp(sum('realPrev'))], ['Realisasi s.d. Periode Ini', rp(sum('realCum'))], ['Total Sisa', rp(sum('sisa'))]];
   }
+  const dets = m.rows.filter(r => r.det);
+  m.nDet = dets.length; m.allOpen = dets.length > 0 && dets.every(r => r.open);
   return m;
 }
 function lapSheetHtml(m) {
@@ -1357,7 +1613,11 @@ function lapSheetHtml(m) {
     '<div class="tbl-wrap"><table class="t"><thead><tr>' + vis.map(i => '<th class="' + (m.cols[i].t === 'txt' ? '' : 'n') + '">' + esc(m.cols[i].h) + '</th>').join('') + '</tr></thead><tbody>';
   m.rows.forEach(r => {
     if (r.k === 'grp') h += '<tr class="grp"><td colspan="' + vis.length + '">' + esc(r.label) + '</td></tr>';
-    else h += '<tr class="' + (r.k === 'tot' || r.k === 'sub' ? 'tot' : '') + '">' + vis.map(i => '<td class="' + (m.cols[i].t === 'txt' ? '' : 'n') + (m.cols[i].t === 'rp' && r.v[i] < 0 ? ' neg' : '') + '">' + cellFmt(m.cols[i].t, r.v[i]) + '</td>').join('') + '</tr>';
+    else {
+      h += '<tr class="' + (r.k === 'tot' || r.k === 'sub' ? 'tot' : '') + (r.det ? ' has-det' : '') + '">' + vis.map(i => '<td class="' + (m.cols[i].t === 'txt' ? '' : 'n') + (m.cols[i].t === 'rp' && r.v[i] < 0 ? ' neg' : '') + '">' + cellFmt(m.cols[i].t, r.v[i]) +
+        (r.det && i === 3 ? '<span class="no-print"><button type="button" class="rinc" data-act="lapRinc" data-k="' + esc(r.key) + '" aria-expanded="' + r.open + '">' + (r.open ? '▾' : '▸') + ' Rincian (' + r.det.length + ')</button></span>' : '') + '</td>').join('') + '</tr>';
+      if (r.det && r.open) r.det.forEach(d => { h += '<tr class="det">' + vis.map(i => '<td class="' + (m.cols[i].t === 'txt' ? '' : 'n') + (m.cols[i].t === 'rp' && d.v[i] < 0 ? ' neg' : '') + (i === 2 ? ' muted' : '') + '">' + cellFmt(m.cols[i].t, d.v[i]) + '</td>').join('') + '</tr>'; });
+    }
   });
   h += '</tbody></table></div><p class="help" style="margin-top:8px">Catatan: hanya data berstatus Terverifikasi yang dimuat dalam laporan ini.</p>' +
     '<div class="ttd"><div>' + esc(s.TTD2_JABATAN || '') + '<div class="sp"></div><b><u>' + esc(s.TTD2_NAMA || '(.....................)') + '</u></b><div>' + (s.TTD2_NIP ? 'NIP. ' + esc(s.TTD2_NIP) : '') + '</div></div>' +
@@ -1365,7 +1625,7 @@ function lapSheetHtml(m) {
   return h;
 }
 V.laporan = function () {
-  const st = vstate('lap', { tab: 'keu', sub: '', bulan: defaultMonth(), tw: 1, sem: 1 });
+  const st = vstate('lap', { tab: 'keu', sub: '', bulan: defaultMonth(), tw: 1, sem: 1, open: {} });
   if (!P.subs.length) return head('Laporan', '') + '<div class="card">' + emptyState('inbox', 'Belum ada Sub Kegiatan', 'Hubungi Super Admin untuk mendapat penugasan.') + '</div>';
   const tabs = [['keu', 'Realisasi Keuangan'], ['fisik', 'Fisik & Keuangan'], ['tw', 'Per Triwulan'], ['sem', 'Per Semester']];
   let h = head('Laporan ' + S.year, 'Pratinjau laporan resmi. Hanya data terverifikasi yang dimuat.',
@@ -1375,12 +1635,20 @@ V.laporan = function () {
   if (st.tab === 'keu' || st.tab === 'fisik') h += '<div class="field"><label for="lp-b">Bulan</label><select class="sel" id="lp-b" data-chg="lapB">' + BLN_FULL.map((b, i) => '<option value="' + (i + 1) + '"' + (st.bulan === i + 1 ? ' selected' : '') + '>' + b + '</option>').join('') + '</select></div>';
   if (st.tab === 'tw') h += '<div class="field"><label for="lp-tw">Triwulan</label><select class="sel" id="lp-tw" data-chg="lapTw">' + [1, 2, 3, 4].map(i => '<option value="' + i + '"' + (st.tw === i ? ' selected' : '') + '>Triwulan ' + ROMAWI[i] + '</option>').join('') + '</select></div>';
   if (st.tab === 'sem') h += '<div class="field"><label for="lp-sm">Semester</label><select class="sel" id="lp-sm" data-chg="lapSm">' + [1, 2].map(i => '<option value="' + i + '"' + (st.sem === i ? ' selected' : '') + '>Semester ' + ROMAWI[i] + '</option>').join('') + '</select></div>';
-  h += '</div>';
   const m = lapModel(st);
+  if (m.nDet) h += '<div class="field no-print" style="align-self:flex-end"><button class="btn btn-secondary" data-act="lapRincAll" aria-pressed="' + m.allOpen + '">' + ic(m.allOpen ? 'eyeoff' : 'eye', 'sm') + (m.allOpen ? 'Sembunyikan' : 'Tampilkan') + ' rincian sub uraian</button></div>';
+  h += '</div>';
   if (!m.rows.length) return h + '<div class="card">' + emptyState('inbox', 'Tidak ada data untuk dilaporkan', 'Belum ada rancangan pada Sub Kegiatan yang dipilih.') + '</div>';
   return h + lapSheetHtml(m);
 };
 ACT.lapTab = el => { S.vs.lap.tab = el.dataset.t; render(); };
+ACT.lapRinc = el => { const o = S.vs.lap.open; o[el.dataset.k] = !o[el.dataset.k]; render(); };
+ACT.lapRincAll = () => {
+  const st = S.vs.lap, m = lapModel(st), keys = m.rows.filter(r => r.det).map(r => r.key);
+  if (m.allOpen) st.open = {}; else keys.forEach(k => { st.open[k] = true; });
+  render();
+};
+function lapOpen(key) { return !!(S.vs.lap.open || {})[key]; }
 CHG.lapSub = el => { S.vs.lap.sub = el.value; render(); };
 CHG.lapB = el => { S.vs.lap.bulan = Number(el.value); render(); };
 CHG.lapTw = el => { S.vs.lap.tw = Number(el.value); render(); };
@@ -1395,7 +1663,9 @@ ACT.lapXls = async () => {
   const fmts = [];
   m.rows.forEach(r => {
     if (r.k === 'grp') { aoa.push([r.label]); fmts.push(null); return; }
-    aoa.push(r.v.map((v, i) => m.cols[i].t === 'pct100' ? num(v) / 100 : v)); fmts.push(r.k);
+    const conv = vv => vv.map((v, i) => v === null ? '' : (m.cols[i].t === 'pct100' ? num(v) / 100 : v));
+    aoa.push(conv(r.v)); fmts.push(r.k);
+    if (r.det && r.open) r.det.forEach(d => { aoa.push(conv(d.v)); fmts.push('det'); });   // Excel: hanya rincian yang sedang dibuka
   });
   const ws = X.utils.aoa_to_sheet(aoa);
   m.cols.forEach((c, ci) => { for (let ri = hr + 1; ri < aoa.length; ri++) { const a = X.utils.encode_cell({ r: ri, c: ci }); if (ws[a] && typeof ws[a].v === 'number') ws[a].z = (c.t === 'pct' || c.t === 'pct100') ? '0.00%' : '#,##0'; } });
@@ -1406,7 +1676,8 @@ ACT.lapXls = async () => {
 async function lapPdfBlob() {
   const H = await needH2P(), el = $('#lap-sheet'); if (!el) throw new Error('Tidak ada laporan untuk dibuat PDF.');
   const opt = { margin: [8, 8, 8, 8], filename: lapFileName('pdf'), image: { type: 'jpeg', quality: 0.96 }, html2canvas: { scale: 2, useCORS: true, scrollX: 0, scrollY: 0, windowWidth: 1280 }, jsPDF: { unit: 'mm', format: 'a4', orientation: 'landscape' }, pagebreak: { mode: ['css', 'legacy'], avoid: 'tr' } };
-  return H().set(opt).from(el).outputPdf('blob');
+  el.classList.add('pdf-mode');            // sembunyikan tombol layar (Rincian) selama PDF dibuat
+  try { return await H().set(opt).from(el).outputPdf('blob'); } finally { el.classList.remove('pdf-mode'); }
 }
 ACT.lapPdf = async el => {
   busyBtn(el, true);
